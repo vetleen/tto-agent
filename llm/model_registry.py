@@ -76,8 +76,9 @@ class ModelInfo:
     # explicitly so promo pricing can't demote a model's standing (e.g. Sol's
     # 2026 promo price).
     stars: int | None = None
-    # Only the very best current models are flagships (tooltip label; also the
-    # fifth star in the price-derived fallback).
+    # Only the very best current model of each vendor is a flagship: exactly
+    # one per provider, with 5 stars (tooltip label; also the fifth star in
+    # the price-derived fallback).
     flagship: bool = False
     # Exact values accepted by the provider for this model, in UX order.
     reasoning_levels: tuple[str, ...] = ()
@@ -374,7 +375,9 @@ _MODELS: dict[str, ModelInfo] = {
     ),
     "gemini/gemini-4-argon": ModelInfo(
         display_name="Gemini 4 Argon", provider="google_genai",
-        api_model="gemini-4-argon", stars=5, flagship=True,
+        # One flagship per vendor: Carbon is Google's. Argon stays beside it
+        # at 4 stars.
+        api_model="gemini-4-argon", stars=4,
         # No off/minimal; provider default is medium. The 1M window is shared
         # by input and output.
         reasoning_levels=("low", "medium", "high"), default_reasoning_level="medium",
@@ -401,6 +404,22 @@ _MODELS: dict[str, ModelInfo] = {
             cached_input_price=Decimal("0.20"), cache_write_price=None,
             cache_write_1h_price=None, output_price=Decimal("20.00"),
         ),),
+    ),
+    "gemini/gemini-4-neon": ModelInfo(
+        display_name="Gemini 4 Neon", provider="google_genai",
+        api_model="gemini-4-neon", stars=4,
+        # A new line between Hydrogen and Carbon (Google names no predecessor,
+        # so it retires nothing). Provider default is high. Google also offers
+        # "xhigh", which the pinned langchain-google-genai cannot send (see
+        # Hydrogen): add it with the SDK bump.
+        reasoning_levels=("low", "medium", "high"), default_reasoning_level="high",
+        input_modalities=_MULTIMODAL, context_window=1_048_576,
+        max_output_tokens=65_536,
+        request_timeout_seconds=600,  # same class as Argon until we have our own timings
+        # Flat across the 1M window; implicit caching only (no cache writes).
+        # Paid tier only.
+        input_price=Decimal("3.00"), cached_input_price=Decimal("0.15"),
+        output_price=Decimal("15.00"),
     ),
     "gemini/gemini-3.1-pro-preview": ModelInfo(
         display_name="Gemini 3.1 Pro Preview", provider="google_genai",

@@ -138,6 +138,7 @@ class PickerRatingTests(SimpleTestCase):
             "openai/gpt-6.2-sol": 3,
             "gemini/gemini-3.1-pro-preview": 3,
             "gemini/gemini-4-argon": 3,
+            "gemini/gemini-4-neon": 3,
             "gemini/gemini-4-carbon": 3,
             "anthropic/claude-sonnet-5-5": 3,
             "anthropic/claude-opus-5-5": 4,
@@ -205,7 +206,8 @@ class PickerRatingTests(SimpleTestCase):
         self.assertEqual(get_capability_level("openai/gpt-6.2-astra"), 5)
         self.assertEqual(get_capability_level("anthropic/claude-fable-5-2"), 5)
         self.assertEqual(get_capability_level("gemini/gemini-4-carbon"), 5)
-        self.assertEqual(get_capability_level("gemini/gemini-4-argon"), 5)
+        self.assertEqual(get_capability_level("gemini/gemini-4-argon"), 4)
+        self.assertEqual(get_capability_level("gemini/gemini-4-neon"), 4)
         self.assertEqual(get_capability_level("gemini/gemini-3.1-pro-preview"), 3)
         self.assertEqual(get_capability_level("gemini/gemini-4-hydrogen"), 3)
         # Retired IDs rate as their replacement.

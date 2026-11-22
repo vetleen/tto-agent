@@ -81,16 +81,18 @@ def _row(model_id, effort, score, source_label, ci=None, note=None):
 # artificialanalysis.ai pages (the model object's gdpval, gdpPdfAllPass and
 # omniscienceHallucinationRate); source_label is AA's slug. Every AA row of
 # the three benchmarks below was re-read from one snapshot of each slug's
-# /models/<slug> page on 2026-11-17, when GPT-6.2 Astra and Sol were added
-# (AA has GDP.pdf and Omniscience for them, no GDPval yet). A
+# /models/<slug> page on 2026-11-22, when Gemini 4 Neon was added (AA has
+# GDP.pdf and Omniscience for it and for GPT-6.2 Astra and Sol, no GDPval yet
+# for any of the three). A
 # metric the page no longer shows keeps its earlier value (Omniscience:
 # Gemini 3.1 Pro). GDPval Elo is relative and drifts as AA adds
 # models, so all GDPval rows are re-read together from one snapshot whenever a
 # model is added. Unsuffixed OpenAI/Anthropic slugs are the max-effort runs;
-# unsuffixed Gemini slugs are "high", except gemini-4-hydrogen, which is the
-# xhigh run (a level we do not offer yet, so it has no row). AA runs Gemini 4
-# Argon at medium and high, and has a GDPval score for Carbon at high only and
-# none for Hydrogen yet (still null on 2026-11-17).
+# unsuffixed Gemini slugs are "high", except gemini-4-hydrogen and
+# gemini-4-neon, which are the xhigh runs (a level we do not offer yet, so
+# they have no row). AA runs Gemini 4 Argon at medium and high, and has a
+# GDPval score for Carbon at high only and none for Hydrogen or Neon yet
+# (still null on 2026-11-22).
 _AA_SCORES = {
     BENCHMARK_GDPVAL: (
         _row("openai/gpt-6.1-terra", "none", 1286, "gpt-6-1-terra-non-reasoning"),
@@ -179,6 +181,9 @@ _AA_SCORES = {
         _row("gemini/gemini-4-carbon", "high", 28.4, "gemini-4-carbon"),
         _row("gemini/gemini-4-argon", "medium", 25.6, "gemini-4-argon-medium"),
         _row("gemini/gemini-4-argon", "high", 21.8, "gemini-4-argon"),
+        _row("gemini/gemini-4-neon", "low", 31.4, "gemini-4-neon-low"),
+        _row("gemini/gemini-4-neon", "medium", 32.8, "gemini-4-neon-medium"),
+        _row("gemini/gemini-4-neon", "high", 33.4, "gemini-4-neon-high"),
         _row("gemini/gemini-3.1-pro-preview", None, 17.8, "gemini-3-1-pro-preview"),
         _row("gemini/gemini-4-hydrogen", "low", 28.2, "gemini-4-hydrogen-low"),
         _row("gemini/gemini-4-hydrogen", "medium", 32.8, "gemini-4-hydrogen-medium"),
@@ -233,6 +238,9 @@ _AA_SCORES = {
         _row("gemini/gemini-4-carbon", "high", 11.4, "gemini-4-carbon"),
         _row("gemini/gemini-4-argon", "medium", 15.4, "gemini-4-argon-medium"),
         _row("gemini/gemini-4-argon", "high", 4.3, "gemini-4-argon"),
+        _row("gemini/gemini-4-neon", "low", 18.8, "gemini-4-neon-low"),
+        _row("gemini/gemini-4-neon", "medium", 16.2, "gemini-4-neon-medium"),
+        _row("gemini/gemini-4-neon", "high", 13.9, "gemini-4-neon-high"),
         _row("gemini/gemini-3.1-pro-preview", None, 50.9, "gemini-3-1-pro-preview"),
         _row("gemini/gemini-4-hydrogen", "low", 18.8, "gemini-4-hydrogen-low"),
         _row("gemini/gemini-4-hydrogen", "medium", 12.5, "gemini-4-hydrogen-medium"),
@@ -241,25 +249,43 @@ _AA_SCORES = {
     ),
 }
 
-# LMArena rows are all read from one snapshot of the board (2026-11-11; the
-# page shows whole points). It could only be read down to rank 149 of 414:
-# Fable 5.2, GPT-6.1 Terra and GPT-6.2 Astra/Sol are not in that part (not
-# rated yet; the board was still the 2026-11-11 one on 2026-11-17), so they
-# have no row.
+# LMArena rows are all read from one snapshot of the board ("Ranking updated
+# Nov 20, 2026", 419 models; whole points). The board page itself lists only
+# the top 15, so each row is read from the model's own page under the board
+# (<source_url>/models/<slug>), which states its rank, score, +/- and votes in
+# this category. LMArena rates one effort per model. Rows with fewer than
+# 1,000 votes carry a "Preliminary" note.
 _ARENA_SCORES = (
-    _row("openai/gpt-6-luna", "max", 1439, "gpt-6-luna-max", ci=6),
-    _row("anthropic/claude-opus-5-5", "high", 1493, "claude-opus-5.5-high", ci=12),
-    _row("anthropic/claude-sonnet-5-5", "xhigh", 1474, "claude-sonnet-5.5-xhigh", ci=13),
-    _row("anthropic/claude-haiku-5-5", "high", 1430, "claude-haiku-5.5-high", ci=13),
     _row(
-        "gemini/gemini-4-carbon", "high", 1513, "gemini-4-carbon-high", ci=22,
-        note="Preliminary: only 715 votes so far.",
+        "openai/gpt-6.2-astra", "max", 1469, "gpt-6.2-astra-max", ci=30,
+        note="Preliminary: only 379 votes so far.",
     ),
-    _row("gemini/gemini-4-argon", "high", 1515, "gemini-4-argon-high", ci=11),
+    _row(
+        "openai/gpt-6.2-sol", "max", 1442, "gpt-6.2-sol-max", ci=28,
+        note="Preliminary: only 411 votes so far.",
+    ),
+    _row("openai/gpt-6.1-terra", "max", 1462, "gpt-6.1-terra-max", ci=17),
+    _row("openai/gpt-6-luna", "max", 1438, "gpt-6-luna-max", ci=6),
+    _row(
+        "anthropic/claude-fable-5-2", "max", 1478, "claude-fable-5.2-max", ci=19,
+        note="Preliminary: only 958 votes so far.",
+    ),
+    _row("anthropic/claude-opus-5-5", "high", 1495, "claude-opus-5.5-high", ci=11),
+    _row("anthropic/claude-sonnet-5-5", "xhigh", 1472, "claude-sonnet-5.5-xhigh", ci=12),
+    _row("anthropic/claude-haiku-5-5", "high", 1422, "claude-haiku-5.5-high", ci=12),
+    _row(
+        "gemini/gemini-4-carbon", "high", 1513, "gemini-4-carbon-high", ci=23,
+        note="Preliminary: only 710 votes so far.",
+    ),
+    _row("gemini/gemini-4-argon", "high", 1514, "gemini-4-argon-high", ci=10),
+    _row(
+        "gemini/gemini-4-neon", "high", 1484, "gemini-4-neon-high", ci=20,
+        note="Preliminary: only 891 votes so far.",
+    ),
     _row("gemini/gemini-3.1-pro-preview", None, 1478, "gemini-3.1-pro-preview", ci=5),
     _row(
-        "gemini/gemini-4-hydrogen", "high", 1476, "gemini-4-hydrogen-high", ci=21,
-        note="Preliminary: only 791 votes so far.",
+        "gemini/gemini-4-hydrogen", "high", 1471, "gemini-4-hydrogen-high", ci=21,
+        note="Preliminary: only 816 votes so far.",
     ),
     _row("gemini/gemini-3.5-flash-lite", None, 1453, "gemini-3.5-flash-lite", ci=8),
 )
@@ -267,9 +293,9 @@ _ARENA_SCORES = (
 # LiveBench release 2026-06-25 (livebench.ai/table_2026_06_25.csv): the IF
 # category is the mean of paraphrase, simplify, story_generation and summarize.
 # All rows share one question set. It is still the newest release with the IF
-# table (checked 2026-11-14; LiveBench 2.0 has replaced it on the site), so
-# models released after it (GPT-6.1 Terra, GPT-6.2, Fable 5.2, Gemini 4) have
-# no row.
+# table (checked 2026-11-22; LiveBench 2.0 has replaced it on the site and
+# the CSV is no longer served), so models released after it (GPT-6.1 Terra,
+# GPT-6.2, Fable 5.2, Gemini 4) have no row.
 _LIVEBENCH_IF_SCORES = (
     _row("openai/gpt-6-luna", "max", 55.93, "gpt-6-luna-max"),
     _row("anthropic/claude-opus-5-5", "xhigh", 67.05, "claude-opus-5-5-xhigh-effort"),
@@ -287,59 +313,71 @@ _LIVEBENCH_IF_SCORES = (
 # number grows with the effort level, and AA's headline timeToFirstToken equals
 # its timeToFirstAnswerToken). It is workloads["100k"].timeToFirstToken in the
 # model object embedded in each artificialanalysis.ai/models/<slug> page; all
-# rows were read together on 2026-11-17 (the medians move: most high-effort
-# rows fell by a third or more since 2026-11-14). Until 2026-11-03 this
+# rows were read together on 2026-11-22 (the medians move from one read to
+# the next, often by a third or more). Until 2026-11-03 this
 # benchmark was AA's end-to-end response time (a complete 500-token answer),
 # which the pages stopped carrying on 2026-11-11. Slug-to-effort mapping as for
-# _AA_SCORES. AA has no 100K figure for GPT-6.2 Astra or Sol yet. Re-read all
-# rows together whenever a model is added.
+# _AA_SCORES. Re-read all rows together whenever a model is added.
 _RESPONSE_TIME_SCORES = (
-    _row("openai/gpt-6.1-terra", "none", 2.7, "gpt-6-1-terra-non-reasoning"),
-    _row("openai/gpt-6.1-terra", "low", 3.7, "gpt-6-1-terra-low"),
-    _row("openai/gpt-6.1-terra", "medium", 5.5, "gpt-6-1-terra-medium"),
-    _row("openai/gpt-6.1-terra", "high", 10.9, "gpt-6-1-terra-high"),
-    _row("openai/gpt-6.1-terra", "xhigh", 44.1, "gpt-6-1-terra-xhigh"),
-    _row("openai/gpt-6.1-terra", "max", 221.1, "gpt-6-1-terra"),
-    _row("openai/gpt-6-luna", "none", 2.5, "gpt-6-luna-non-reasoning"),
-    _row("openai/gpt-6-luna", "low", 3.7, "gpt-6-luna-low"),
-    _row("openai/gpt-6-luna", "medium", 5.3, "gpt-6-luna-medium"),
-    _row("openai/gpt-6-luna", "high", 11.4, "gpt-6-luna-high"),
-    _row("openai/gpt-6-luna", "xhigh", 18.0, "gpt-6-luna-xhigh"),
-    _row("openai/gpt-6-luna", "max", 102.5, "gpt-6-luna"),
-    _row("anthropic/claude-fable-5-2", "low", 16.2, "claude-fable-5-2-low"),
-    _row("anthropic/claude-fable-5-2", "medium", 15.3, "claude-fable-5-2-medium"),
-    _row("anthropic/claude-fable-5-2", "high", 49.0, "claude-fable-5-2-high"),
-    _row("anthropic/claude-fable-5-2", "xhigh", 57.3, "claude-fable-5-2-xhigh"),
-    _row("anthropic/claude-fable-5-2", "max", 423.8, "claude-fable-5-2"),
-    _row("anthropic/claude-opus-5-5", "low", 8.6, "claude-opus-5-5-low"),
-    _row("anthropic/claude-opus-5-5", "medium", 28.8, "claude-opus-5-5-medium"),
-    _row("anthropic/claude-opus-5-5", "high", 49.2, "claude-opus-5-5-high"),
-    _row("anthropic/claude-opus-5-5", "xhigh", 128.2, "claude-opus-5-5-xhigh"),
-    _row("anthropic/claude-opus-5-5", "max", 585.7, "claude-opus-5-5"),
-    _row("anthropic/claude-sonnet-5-5", "low", 4.7, "claude-sonnet-5-5-low"),
-    _row("anthropic/claude-sonnet-5-5", "medium", 13.5, "claude-sonnet-5-5-medium"),
-    _row("anthropic/claude-sonnet-5-5", "high", 19.5, "claude-sonnet-5-5-high"),
-    _row("anthropic/claude-sonnet-5-5", "xhigh", 64.6, "claude-sonnet-5-5-xhigh"),
-    _row("anthropic/claude-sonnet-5-5", "max", 523.9, "claude-sonnet-5-5"),
-    _row("anthropic/claude-haiku-5-5", "low", 8.2, "claude-haiku-5-5-low"),
-    _row("anthropic/claude-haiku-5-5", "medium", 21.2, "claude-haiku-5-5-medium"),
-    _row("anthropic/claude-haiku-5-5", "high", 39.1, "claude-haiku-5-5-high"),
-    _row("anthropic/claude-haiku-5-5", "xhigh", 107.1, "claude-haiku-5-5-xhigh"),
-    _row("anthropic/claude-haiku-5-5", "max", 380.6, "claude-haiku-5-5"),
-    _row("gemini/gemini-4-carbon", "low", 6.7, "gemini-4-carbon-low"),
-    _row("gemini/gemini-4-carbon", "medium", 21.7, "gemini-4-carbon-medium"),
-    _row("gemini/gemini-4-carbon", "high", 165.0, "gemini-4-carbon"),
-    _row("gemini/gemini-4-argon", "medium", 8.8, "gemini-4-argon-medium"),
-    _row("gemini/gemini-4-argon", "high", 120.1, "gemini-4-argon"),
-    _row("gemini/gemini-3.1-pro-preview", None, 31.9, "gemini-3-1-pro-preview"),
-    _row("gemini/gemini-4-hydrogen", "low", 11.1, "gemini-4-hydrogen-low"),
-    _row("gemini/gemini-4-hydrogen", "medium", 24.2, "gemini-4-hydrogen-medium"),
-    _row("gemini/gemini-4-hydrogen", "high", 34.4, "gemini-4-hydrogen-high"),
-    _row("gemini/gemini-3.5-flash-lite", None, 11.6, "gemini-3-5-flash-lite"),
+    _row("openai/gpt-6.2-astra", "low", 3.8, "gpt-6-2-astra-low"),
+    _row("openai/gpt-6.2-astra", "medium", 6.2, "gpt-6-2-astra-medium"),
+    _row("openai/gpt-6.2-astra", "high", 47.3, "gpt-6-2-astra-high"),
+    _row("openai/gpt-6.2-astra", "xhigh", 153.7, "gpt-6-2-astra-xhigh"),
+    _row("openai/gpt-6.2-astra", "max", 427.4, "gpt-6-2-astra"),
+    _row("openai/gpt-6.2-sol", "low", 2.3, "gpt-6-2-sol-low"),
+    _row("openai/gpt-6.2-sol", "medium", 3.4, "gpt-6-2-sol-medium"),
+    _row("openai/gpt-6.2-sol", "high", 16.6, "gpt-6-2-sol-high"),
+    _row("openai/gpt-6.2-sol", "xhigh", 51.1, "gpt-6-2-sol-xhigh"),
+    _row("openai/gpt-6.2-sol", "max", 141.5, "gpt-6-2-sol"),
+    _row("openai/gpt-6.1-terra", "none", 2.4, "gpt-6-1-terra-non-reasoning"),
+    _row("openai/gpt-6.1-terra", "low", 3.3, "gpt-6-1-terra-low"),
+    _row("openai/gpt-6.1-terra", "medium", 6.7, "gpt-6-1-terra-medium"),
+    _row("openai/gpt-6.1-terra", "high", 11.3, "gpt-6-1-terra-high"),
+    _row("openai/gpt-6.1-terra", "xhigh", 31.1, "gpt-6-1-terra-xhigh"),
+    _row("openai/gpt-6.1-terra", "max", 211.7, "gpt-6-1-terra"),
+    _row("openai/gpt-6-luna", "none", 2.2, "gpt-6-luna-non-reasoning"),
+    _row("openai/gpt-6-luna", "low", 3.3, "gpt-6-luna-low"),
+    _row("openai/gpt-6-luna", "medium", 7.1, "gpt-6-luna-medium"),
+    _row("openai/gpt-6-luna", "high", 11.8, "gpt-6-luna-high"),
+    _row("openai/gpt-6-luna", "xhigh", 17.7, "gpt-6-luna-xhigh"),
+    _row("openai/gpt-6-luna", "max", 77.7, "gpt-6-luna"),
+    _row("anthropic/claude-fable-5-2", "low", 18.1, "claude-fable-5-2-low"),
+    _row("anthropic/claude-fable-5-2", "medium", 22.1, "claude-fable-5-2-medium"),
+    _row("anthropic/claude-fable-5-2", "high", 35.2, "claude-fable-5-2-high"),
+    _row("anthropic/claude-fable-5-2", "xhigh", 120.1, "claude-fable-5-2-xhigh"),
+    _row("anthropic/claude-fable-5-2", "max", 443.9, "claude-fable-5-2"),
+    _row("anthropic/claude-opus-5-5", "low", 10.8, "claude-opus-5-5-low"),
+    _row("anthropic/claude-opus-5-5", "medium", 30.2, "claude-opus-5-5-medium"),
+    _row("anthropic/claude-opus-5-5", "high", 54.1, "claude-opus-5-5-high"),
+    _row("anthropic/claude-opus-5-5", "xhigh", 148.8, "claude-opus-5-5-xhigh"),
+    _row("anthropic/claude-opus-5-5", "max", 640.1, "claude-opus-5-5"),
+    _row("anthropic/claude-sonnet-5-5", "low", 4.9, "claude-sonnet-5-5-low"),
+    _row("anthropic/claude-sonnet-5-5", "medium", 11.5, "claude-sonnet-5-5-medium"),
+    _row("anthropic/claude-sonnet-5-5", "high", 21.2, "claude-sonnet-5-5-high"),
+    _row("anthropic/claude-sonnet-5-5", "xhigh", 52.4, "claude-sonnet-5-5-xhigh"),
+    _row("anthropic/claude-sonnet-5-5", "max", 414.4, "claude-sonnet-5-5"),
+    _row("anthropic/claude-haiku-5-5", "low", 10.5, "claude-haiku-5-5-low"),
+    _row("anthropic/claude-haiku-5-5", "medium", 16.4, "claude-haiku-5-5-medium"),
+    _row("anthropic/claude-haiku-5-5", "high", 27.2, "claude-haiku-5-5-high"),
+    _row("anthropic/claude-haiku-5-5", "xhigh", 89.1, "claude-haiku-5-5-xhigh"),
+    _row("anthropic/claude-haiku-5-5", "max", 312.9, "claude-haiku-5-5"),
+    _row("gemini/gemini-4-carbon", "low", 5.6, "gemini-4-carbon-low"),
+    _row("gemini/gemini-4-carbon", "medium", 54.0, "gemini-4-carbon-medium"),
+    _row("gemini/gemini-4-carbon", "high", 118.1, "gemini-4-carbon"),
+    _row("gemini/gemini-4-argon", "medium", 7.1, "gemini-4-argon-medium"),
+    _row("gemini/gemini-4-argon", "high", 82.1, "gemini-4-argon"),
+    _row("gemini/gemini-4-neon", "low", 23.5, "gemini-4-neon-low"),
+    _row("gemini/gemini-4-neon", "medium", 28.3, "gemini-4-neon-medium"),
+    _row("gemini/gemini-4-neon", "high", 77.5, "gemini-4-neon-high"),
+    _row("gemini/gemini-3.1-pro-preview", None, 32.6, "gemini-3-1-pro-preview"),
+    _row("gemini/gemini-4-hydrogen", "low", 11.2, "gemini-4-hydrogen-low"),
+    _row("gemini/gemini-4-hydrogen", "medium", 32.2, "gemini-4-hydrogen-medium"),
+    _row("gemini/gemini-4-hydrogen", "high", 46.3, "gemini-4-hydrogen-high"),
+    _row("gemini/gemini-3.5-flash-lite", None, 12.3, "gemini-3-5-flash-lite"),
 )
 
-_FETCHED = date(2026, 11, 17)
-_RESPONSE_TIME_FETCHED = date(2026, 11, 17)
+_FETCHED = date(2026, 11, 22)
+_RESPONSE_TIME_FETCHED = date(2026, 11, 22)
 
 
 BENCHMARKS: dict[str, Benchmark] = {
@@ -379,7 +417,7 @@ BENCHMARKS: dict[str, Benchmark] = {
                 "https://arena.ai/leaderboard/text/"
                 "industry-business-and-management-and-financial-operations"
             ),
-            as_of=date(2026, 11, 11),
+            as_of=date(2026, 11, 20),
             scores=_ARENA_SCORES,
             caveat="Measures preference on business topics, not writing quality as such.",
         ),

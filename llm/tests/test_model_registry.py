@@ -35,6 +35,7 @@ EXPECTED_IDS = [
     "anthropic/claude-haiku-5-5",
     "gemini/gemini-4-carbon",
     "gemini/gemini-4-argon",
+    "gemini/gemini-4-neon",
     "gemini/gemini-3.1-pro-preview",
     "gemini/gemini-4-hydrogen",
     "gemini/gemini-3.5-flash-lite",
@@ -80,6 +81,7 @@ class RegistryTests(SimpleTestCase):
             "anthropic/claude-haiku-5-5": (("off", "low", "medium", "high", "xhigh", "max"), "medium"),
             "gemini/gemini-4-carbon": (("low", "medium", "high"), "medium"),
             "gemini/gemini-4-argon": (("low", "medium", "high"), "medium"),
+            "gemini/gemini-4-neon": (("low", "medium", "high"), "high"),
             "gemini/gemini-3.1-pro-preview": (("low", "medium", "high"), "high"),
             # Google also offers "xhigh"; the pinned SDK cannot send it yet.
             "gemini/gemini-4-hydrogen": (("low", "medium", "high"), "high"),
@@ -177,12 +179,29 @@ class RegistryTests(SimpleTestCase):
         ):
             self.assertEqual(get_model_info(retired), info)
 
+    def test_gemini_4_neon_metadata(self):
+        # A new line between Hydrogen and Carbon: it retires nothing.
+        info = get_model_info("gemini/gemini-4-neon")
+        self.assertEqual(info.display_name, "Gemini 4 Neon")
+        self.assertEqual(info.api_model, "gemini-4-neon")
+        self.assertEqual(info.provider, "google_genai")
+        self.assertEqual(info.stars, 4)
+        self.assertFalse(info.flagship)
+        self.assertEqual(info.context_window, 1_048_576)
+        self.assertEqual(info.max_output_tokens, 65_536)
+        self.assertEqual(info.input_price, Decimal("3.00"))
+        self.assertEqual(info.cached_input_price, Decimal("0.15"))
+        self.assertEqual(info.output_price, Decimal("15.00"))
+        self.assertIsNone(info.long_context_threshold)
+        self.assertNotIn("gemini/gemini-4-neon", MODEL_REPLACEMENTS.values())
+
     def test_gemini_4_argon_metadata(self):
         info = get_model_info("gemini/gemini-4-argon")
         self.assertEqual(info.api_model, "gemini-4-argon")
         self.assertEqual(info.provider, "google_genai")
-        self.assertEqual(info.stars, 5)
-        self.assertTrue(info.flagship)
+        # One flagship per vendor: Carbon holds Google's.
+        self.assertEqual(info.stars, 4)
+        self.assertFalse(info.flagship)
         # Unified 1M input+output window; 64K output per request.
         self.assertEqual(info.context_window, 1_048_576)
         self.assertEqual(info.max_output_tokens, 65_536)
@@ -368,6 +387,8 @@ class TierTests(SimpleTestCase):
             [
                 "openai/gpt-6.2-sol",
                 "anthropic/claude-opus-5-5",
+                "gemini/gemini-4-argon",
+                "gemini/gemini-4-neon",
             ],
         )
         self.assertEqual(
@@ -376,7 +397,6 @@ class TierTests(SimpleTestCase):
                 "openai/gpt-6.2-astra",
                 "anthropic/claude-fable-5-2",
                 "gemini/gemini-4-carbon",
-                "gemini/gemini-4-argon",
             ],
         )
 
@@ -421,6 +441,10 @@ class TierTests(SimpleTestCase):
                 "openai/gpt-6.2-astra",
                 "anthropic/claude-fable-5-2",
                 "gemini/gemini-4-carbon",
-                "gemini/gemini-4-argon",
             ],
         )
+        # Exactly one flagship per vendor, and only flagships have 5 stars.
+        providers = [get_model_info(m).provider for m in flagships]
+        self.assertEqual(len(providers), len(set(providers)))
+        five_star = [m for m in EXPECTED_IDS if get_model_info(m).stars == 5]
+        self.assertEqual(five_star, flagships)

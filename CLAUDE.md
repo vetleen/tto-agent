@@ -132,7 +132,9 @@ For deploy details, config vars, rollback, and ops, see `RUNBOOK.md`.
 line ships (Fable 5.1 → 5.2, GPT-6 Sol → 6.1 Sol; a renamed line counts when the vendor names it
 the upgrade: Gemini 3.8 Flash → Gemini 4 Hydrogen) the older entry is deleted from `_MODELS` and
 forwarded with a `MODEL_REPLACEMENTS` row (rows are never repointed; chains resolve). A different
-line is never a successor (Gemini 3.1 Pro stays beside Gemini 4). **Every add or retire also
+line is never a successor (Gemini 3.1 Pro stays beside Gemini 4). **One flagship per vendor**:
+exactly one model per provider has `flagship=True` and 5 stars (Astra, Fable, Carbon); a new top
+model takes them from the old one, which drops to 4. **Every add or retire also
 updates `llm/model_benchmarks.py`**: look up the model's real scores on each source and delete the
 retired model's rows. A model a source has not measured stays unranked on that benchmark; a score
 measured on another model (a retired predecessor included) is never shown for it. Re-check the

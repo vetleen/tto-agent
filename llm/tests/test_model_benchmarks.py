@@ -45,16 +45,14 @@ class BenchmarkDataTests(SimpleTestCase):
     def test_missing_models(self):
         # A model the source has not measured is unranked, never shown with
         # its retired predecessor's score.
-        self.assertCountEqual(
-            missing_models(BENCHMARK_ARENA_BUSINESS),
-            [
-                "openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "openai/gpt-6.1-terra",
-                "anthropic/claude-fable-5-2",
-            ],
-        )
+        # LMArena rates every registered model since its 2026-11-20 board.
+        self.assertEqual(missing_models(BENCHMARK_ARENA_BUSINESS), [])
         self.assertEqual(
             missing_models(BENCHMARK_GDPVAL),
-            ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "gemini/gemini-4-hydrogen"],
+            [
+                "openai/gpt-6.2-astra", "openai/gpt-6.2-sol",
+                "gemini/gemini-4-neon", "gemini/gemini-4-hydrogen",
+            ],
         )
         self.assertEqual(missing_models(BENCHMARK_GDP_PDF), [])
         self.assertEqual(missing_models(BENCHMARK_OMNISCIENCE), [])
@@ -105,25 +103,31 @@ class BenchmarkDataTests(SimpleTestCase):
             [
                 "openai/gpt-6.2-astra", "openai/gpt-6.2-sol",
                 "openai/gpt-6.1-terra", "anthropic/claude-fable-5-2",
-                "gemini/gemini-4-carbon", "gemini/gemini-4-argon", "gemini/gemini-4-hydrogen",
+                "gemini/gemini-4-carbon", "gemini/gemini-4-argon", "gemini/gemini-4-neon",
+                "gemini/gemini-4-hydrogen",
             ],
         )
 
     def test_gpt_6_2_astra_and_sol_scores(self):
-        # AA measured GDP.pdf and Omniscience at every effort on release day;
-        # nothing else has rated them, and the retired GPT-6 Astra / GPT-6.1
+        # AA measured GDP.pdf and Omniscience at every effort on release day
+        # and its 100K timing by 2026-11-22; LMArena rates the max run. No
+        # GDPval or LiveBench IF yet, and the retired GPT-6 Astra / GPT-6.1
         # Sol rows are gone, not shown in their place.
         efforts = ["low", "medium", "high", "xhigh", "max"]
         for model in ("openai/gpt-6.2-astra", "openai/gpt-6.2-sol"):
-            for key in (BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE):
+            for key in (BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE, BENCHMARK_RESPONSE_TIME):
                 with self.subTest(model=model, key=key):
                     self.assertEqual([s.effort for s in get_scores(key, model)], efforts)
-            for key in (
-                BENCHMARK_GDPVAL, BENCHMARK_ARENA_BUSINESS,
-                BENCHMARK_LIVEBENCH_IF, BENCHMARK_RESPONSE_TIME,
-            ):
+            with self.subTest(model=model, key=BENCHMARK_ARENA_BUSINESS):
+                self.assertEqual(
+                    [s.effort for s in get_scores(BENCHMARK_ARENA_BUSINESS, model)], ["max"],
+                )
+            for key in (BENCHMARK_GDPVAL, BENCHMARK_LIVEBENCH_IF):
                 with self.subTest(model=model, key=key):
                     self.assertEqual(get_scores(key, model), [])
+        arena = get_scores(BENCHMARK_ARENA_BUSINESS, "openai/gpt-6.2-astra")[0]
+        self.assertEqual((arena.score, arena.ci), (1469, 30))
+        self.assertIn("379 votes", arena.note)
         pdf = {s.effort: s.score for s in get_scores(BENCHMARK_GDP_PDF, "openai/gpt-6.2-astra")}
         self.assertEqual(pdf["max"], 29.8)
         omni = {s.effort: s.score for s in get_scores(BENCHMARK_OMNISCIENCE, "openai/gpt-6.2-sol")}
@@ -140,7 +144,7 @@ class BenchmarkDataTests(SimpleTestCase):
             BENCHMARK_OMNISCIENCE: [("low", 19.8), ("medium", 4.2), ("high", 11.4)],
             BENCHMARK_ARENA_BUSINESS: [("high", 1513)],
             BENCHMARK_LIVEBENCH_IF: [],
-            BENCHMARK_RESPONSE_TIME: [("low", 6.7), ("medium", 21.7), ("high", 165.0)],
+            BENCHMARK_RESPONSE_TIME: [("low", 5.6), ("medium", 54.0), ("high", 118.1)],
         }
         for key, rows in expected.items():
             with self.subTest(key=key):
@@ -154,8 +158,8 @@ class BenchmarkDataTests(SimpleTestCase):
         expected = {
             BENCHMARK_GDP_PDF: [("low", 28.2), ("medium", 32.8), ("high", 30.0)],
             BENCHMARK_OMNISCIENCE: [("low", 18.8), ("medium", 12.5), ("high", 8.7)],
-            BENCHMARK_ARENA_BUSINESS: [("high", 1476)],
-            BENCHMARK_RESPONSE_TIME: [("low", 11.1), ("medium", 24.2), ("high", 34.4)],
+            BENCHMARK_ARENA_BUSINESS: [("high", 1471)],
+            BENCHMARK_RESPONSE_TIME: [("low", 11.2), ("medium", 32.2), ("high", 46.3)],
             BENCHMARK_GDPVAL: [],
             BENCHMARK_LIVEBENCH_IF: [],
         }
@@ -169,6 +173,24 @@ class BenchmarkDataTests(SimpleTestCase):
             get_scores(BENCHMARK_GDP_PDF, model),
         )
 
+    def test_gemini_4_neon_scores(self):
+        model = "gemini/gemini-4-neon"
+        # AA runs Neon at low, medium and high (its unsuffixed slug is xhigh,
+        # a level we do not offer, so it has no row); LMArena at high. No
+        # GDPval yet, and LiveBench IF predates it.
+        expected = {
+            BENCHMARK_GDP_PDF: [("low", 31.4), ("medium", 32.8), ("high", 33.4)],
+            BENCHMARK_OMNISCIENCE: [("low", 18.8), ("medium", 16.2), ("high", 13.9)],
+            BENCHMARK_ARENA_BUSINESS: [("high", 1484)],
+            BENCHMARK_RESPONSE_TIME: [("low", 23.5), ("medium", 28.3), ("high", 77.5)],
+            BENCHMARK_GDPVAL: [],
+            BENCHMARK_LIVEBENCH_IF: [],
+        }
+        for key, rows in expected.items():
+            with self.subTest(key=key):
+                got = get_scores(key, model)
+                self.assertEqual([(s.effort, s.score) for s in got], rows)
+
     def test_fable_5_2_scores(self):
         efforts = ["low", "medium", "high", "xhigh", "max"]
         for key in (BENCHMARK_GDPVAL, BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE):
@@ -179,10 +201,11 @@ class BenchmarkDataTests(SimpleTestCase):
         self.assertEqual(gdpval["max"], 1831)
         speed = get_scores(BENCHMARK_RESPONSE_TIME, "anthropic/claude-fable-5-2")
         self.assertEqual([s.effort for s in speed], efforts)
-        # Not measured yet on these two: no row, not Fable 5.1's.
-        for key in (BENCHMARK_ARENA_BUSINESS, BENCHMARK_LIVEBENCH_IF):
-            with self.subTest(key=key):
-                self.assertEqual(get_scores(key, "anthropic/claude-fable-5-2"), [])
+        # LMArena rates the max run since 2026-11-20.
+        arena = get_scores(BENCHMARK_ARENA_BUSINESS, "anthropic/claude-fable-5-2")
+        self.assertEqual([(s.effort, s.score) for s in arena], [("max", 1478)])
+        # Not measured on LiveBench IF: no row, not Fable 5.1's.
+        self.assertEqual(get_scores(BENCHMARK_LIVEBENCH_IF, "anthropic/claude-fable-5-2"), [])
 
     def test_gemini_4_argon_scores(self):
         # AA runs Argon at medium and high (medium since 2026-11-13, its 100K
@@ -191,8 +214,8 @@ class BenchmarkDataTests(SimpleTestCase):
             BENCHMARK_GDPVAL: [("medium", 1578), ("high", 1634)],
             BENCHMARK_GDP_PDF: [("medium", 25.6), ("high", 21.8)],
             BENCHMARK_OMNISCIENCE: [("medium", 15.4), ("high", 4.3)],
-            BENCHMARK_ARENA_BUSINESS: [("high", 1515)],
-            BENCHMARK_RESPONSE_TIME: [("medium", 8.8), ("high", 120.1)],
+            BENCHMARK_ARENA_BUSINESS: [("high", 1514)],
+            BENCHMARK_RESPONSE_TIME: [("medium", 7.1), ("high", 82.1)],
         }
         for key, scores in expected.items():
             with self.subTest(key=key):
@@ -222,10 +245,10 @@ class BenchmarkDataTests(SimpleTestCase):
                 self.assertEqual([s.effort for s in rows], efforts)
         gdpval = {s.effort: s.score for s in get_scores(BENCHMARK_GDPVAL, "openai/gpt-6.1-terra")}
         self.assertEqual(gdpval["max"], 1476)
-        # Not rated on LMArena or LiveBench IF: no row, not GPT-5.6 Terra's.
-        for key in (BENCHMARK_ARENA_BUSINESS, BENCHMARK_LIVEBENCH_IF):
-            with self.subTest(key=key):
-                self.assertEqual(get_scores(key, "openai/gpt-6.1-terra"), [])
+        arena = get_scores(BENCHMARK_ARENA_BUSINESS, "openai/gpt-6.1-terra")
+        self.assertEqual([(s.effort, s.score) for s in arena], [("max", 1462)])
+        # Not rated on LiveBench IF: no row, not GPT-5.6 Terra's.
+        self.assertEqual(get_scores(BENCHMARK_LIVEBENCH_IF, "openai/gpt-6.1-terra"), [])
 
     def test_hallucination_rate_is_lower_is_better(self):
         self.assertFalse(get_benchmark(BENCHMARK_OMNISCIENCE).higher_is_better)
@@ -233,12 +256,8 @@ class BenchmarkDataTests(SimpleTestCase):
     def test_response_time(self):
         bench = get_benchmark(BENCHMARK_RESPONSE_TIME)
         self.assertFalse(bench.higher_is_better)
-        # AA times every registered model on its 100K workload, bar the two
-        # released on 2026-11-17.
-        self.assertEqual(
-            missing_models(BENCHMARK_RESPONSE_TIME),
-            ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"],
-        )
+        # AA times every registered model on its 100K workload.
+        self.assertEqual(missing_models(BENCHMARK_RESPONSE_TIME), [])
         self.assertIn("until the answer starts", bench.description)
         for s in bench.scores:
             with self.subTest(model=s.model_id, effort=s.effort):
@@ -270,9 +289,9 @@ class ModelGuideTests(SimpleTestCase):
     def test_an_unmeasured_model_is_missing_not_shown_with_a_predecessors_score(self):
         guide = build_model_guide(["anthropic/claude-fable-5-2", "anthropic/claude-opus-5-5"])
         by_key = {b["key"]: b for b in guide["benchmarks"]}
-        arena = by_key[BENCHMARK_ARENA_BUSINESS]
-        self.assertEqual({r["model_id"] for r in arena["rows"]}, {"anthropic/claude-opus-5-5"})
-        self.assertEqual(arena["missing"], ["anthropic/claude-fable-5-2"])
+        livebench = by_key[BENCHMARK_LIVEBENCH_IF]
+        self.assertEqual({r["model_id"] for r in livebench["rows"]}, {"anthropic/claude-opus-5-5"})
+        self.assertEqual(livebench["missing"], ["anthropic/claude-fable-5-2"])
         for bench in guide["benchmarks"]:
             for r in bench["rows"]:
                 self.assertNotIn("inherited_from", r)
