@@ -294,6 +294,33 @@ class AttachmentImageDescriberTests(TestCase):
         self.assertIn("PNG image", token)
         self.assertEqual(self._embedded().count(), 1)
 
+    def test_picture_over_the_pixel_cap_is_not_stored_or_described(self):
+        """Both optimizers refuse an over-cap picture; its raw bytes must not
+        be stored or sent to the vision model at full size."""
+        d = self._describer()
+        with patch("chat.services.describe_image", return_value="d") as describe:
+            with patch("core.images._MAX_IMAGE_PIXELS", 10), \
+                 self.assertLogs("documents.services.image_assets", level="WARNING"):
+                token = d.sink(_FakeImg(_png(1)), 1)  # 8x8 = 64 px
+            self.assertEqual(token, "[Image 1: too large to process (8×8 px)]")
+            self.assertEqual(d.total, 0)
+            self.assertEqual(self._embedded().count(), 0)
+            # The next picture is unaffected and takes the first number.
+            ok = d.sink(_FakeImg(_png(2)), 2)
+            d.run_descriptions()
+        self.assertIn("Image 1:", ok)
+        self.assertEqual(describe.call_count, 1)
+        self.assertEqual(self._embedded().count(), 1)
+
+    def test_undecodable_picture_keeps_its_fallback_label(self):
+        """Only an over-cap picture is left out: an unsupported format is
+        still stored with its format label, as before."""
+        d = self._describer()
+        with patch("chat.services.describe_image", return_value=""):
+            token = d.sink(_FakeImg(b"not an image at all", content_type="image/x-emf"), 1)
+        self.assertIn("[[image:", token)
+        self.assertEqual(self._embedded().count(), 1)
+
     def test_model_is_resolved_once_per_attachment(self):
         with patch("chat.services.resolve_vision_model", return_value=_MODEL) as resolver, \
              patch("chat.services.describe_image", return_value="d") as describe:

@@ -15,6 +15,9 @@ many 1-bit stencil masks (one per text block, stamp, signature), so no single
 image is the page. Such pages (``_is_layered_scan``) are rendered once with
 PDFium and handed to the sink as ONE page picture instead of their fragments —
 the describer's transcription-first prompt then effectively OCRs the page.
+A page holding an **oversized image** (over ``PDF_MAX_IMAGE_PIXELS``) is
+rendered the same way, so that image is never decoded at full size; if the
+render fails the image is left out with a text note.
 
 Filled-in form fields (AcroForm widgets) are not part of the page text; each
 page's filled values are appended after its text as a labelled
@@ -43,6 +46,12 @@ PDF_MIN_IMAGE_BYTES = 1024
 # pathological deck can't fan out into thousands of assets. Beyond this, images
 # are dropped (logged once) — described-image caps live in the sinks themselves.
 PDF_MAX_EMBEDDED_IMAGES = 200
+# An embedded image with more pixels than this is never decoded: pypdf's
+# ``page.images`` holds the whole raster several times over (measured ~8 bytes
+# per pixel: a 141 MP JPEG peaked at 1.2 GB, WILFRED-AT). Its page is rendered
+# with PDFium instead (~90 MB for the same file). 25 MP ≈ 200 MB worst case and
+# is also where pypdf's own 75 MB stream limit already rejects an RGB image.
+PDF_MAX_IMAGE_PIXELS = 25_000_000
 
 # Layered-scan detection (see ``_is_layered_scan``). A page with fewer extracted
 # characters than this counts as having no text.
@@ -155,6 +164,28 @@ def _page_image_xobjects(page) -> list[dict]:
             "mask": bool(obj.get("/ImageMask", False)),
         })
     return out
+
+
+def _image_dims(page, image_id) -> tuple[int, int]:
+    """``(width, height)`` of one ``page.images`` key, read from the image
+    XObject's dictionary only — no stream is decoded.
+
+    A key is a name (top-level image), a list of names (an image inside nested
+    form XObjects: walk ``/Resources → /XObject`` down the path) or ``"~N~"``
+    (an inline image: tiny by definition, reported as ``(0, 0)``). Any failure
+    is ``(0, 0)`` too, i.e. "not known to be oversized".
+    """
+    try:
+        path = [image_id] if isinstance(image_id, str) else list(image_id)
+        if len(path) == 1 and path[0].startswith("~"):
+            return 0, 0
+        obj = page
+        for name in path:
+            resources = obj.get("/Resources").get_object()
+            obj = resources.get("/XObject").get_object()[name].get_object()
+        return int(obj.get("/Width") or 0), int(obj.get("/Height") or 0)
+    except Exception:  # noqa: BLE001 — pypdf internals; never fail extraction
+        return 0, 0
 
 
 def _is_layered_scan(page, text: str, min_dim: int) -> bool:
@@ -701,6 +732,7 @@ def pdf_to_text(
 
     min_dim = getattr(settings, "PDF_MIN_IMAGE_DIMENSION", PDF_MIN_IMAGE_DIMENSION)
     max_images = getattr(settings, "PDF_MAX_EMBEDDED_IMAGES", PDF_MAX_EMBEDDED_IMAGES)
+    max_pixels = getattr(settings, "PDF_MAX_IMAGE_PIXELS", PDF_MAX_IMAGE_PIXELS)
 
     # A path is handed to pypdf as-is so it reads objects from disk on demand;
     # loading a 13 MB file into bytes plus a BytesIO copy was ~26 MB of the
@@ -725,6 +757,8 @@ def pdf_to_text(
     idx = 0  # 1-indexed count of images actually handed to the sink
     capped = False
     rendered_pages = 0
+    oversized_pages = 0  # rendered because an embedded image was over the cap
+    dropped_oversized = 0  # over-cap images left out (their page didn't render)
     pages_out: list[str] = []
 
     def emit(img_bytes: bytes, content_type: str, alt_text: str = "") -> str | None:
@@ -772,28 +806,50 @@ def pdf_to_text(
             tokens: list[str] = []
             image_refs: list = []
             page_jpeg = pdfium_doc.render_page_jpeg(page_no - 1) if layered else None
+            page_alt = f"Scanned page {page_no}"
+            images = None
+            image_ids: list = []
+            oversized: dict[int, tuple[int, int]] = {}  # position in image_ids -> (w, h)
+            if page_jpeg is None:
+                # Keys only: nothing is decoded until an image is fetched below.
+                try:
+                    images = page.images
+                    image_ids = list(images.keys())
+                except Exception:
+                    logger.warning("pdf_to_text: failed to enumerate images on a page", exc_info=True)
+                    image_ids = []
+                for pos, image_id in enumerate(image_ids):
+                    w, h = _image_dims(page, image_id)
+                    if w * h > max_pixels:
+                        oversized[pos] = (w, h)
+                if oversized and not layered:
+                    # Decoding an image this large costs ~8 bytes per pixel in
+                    # pypdf; a page render is bounded, so show the page instead.
+                    page_jpeg = pdfium_doc.render_page_jpeg(page_no - 1)
+                    page_alt = f"Page {page_no}"
+                    if page_jpeg is not None:
+                        oversized_pages += 1
             if page_jpeg is not None:
                 # One picture for the whole page; its fragments are never decoded.
                 rendered_pages += 1
-                token = emit(page_jpeg, "image/jpeg", f"Scanned page {page_no}")
+                token = emit(page_jpeg, "image/jpeg", page_alt)
                 if token is not None:
                     tokens.append(token)
                 page_jpeg = None
-                image_iter = iter(())
-            else:
-                # Iterate lazily: list(page.images) would decode every raster on
-                # the page (PIL buffers included) before the first one is handled;
-                # one at a time, the previous image is released as the next is decoded.
+                image_ids = []
+            # One at a time: fetching every image up front would decode every
+            # raster on the page (PIL buffers included) before the first one is
+            # handled; this way the previous image is released as the next is decoded.
+            for pos, image_id in enumerate(image_ids):
+                if pos in oversized:
+                    # The page could not be rendered either: never decode it.
+                    from core.images import oversized_image_label
+
+                    dropped_oversized += 1
+                    tokens.append(f"[Image omitted: {oversized_image_label(*oversized[pos])}]")
+                    continue
                 try:
-                    image_iter = iter(page.images)
-                except Exception:
-                    logger.warning("pdf_to_text: failed to enumerate images on a page", exc_info=True)
-                    image_iter = iter(())
-            while True:
-                try:
-                    image_file = next(image_iter)
-                except StopIteration:
-                    break
+                    image_file = images[image_id]
                 except Exception:
                     logger.warning("pdf_to_text: failed to decode an embedded image; skipping", exc_info=True)
                     continue
@@ -809,7 +865,7 @@ def pdf_to_text(
                 token = emit(img_bytes, _content_type_for(image_file, pil_image))
                 if token is not None:
                     tokens.append(token)
-            image_file = pil_image = img_bytes = None  # noqa: F841 — drop the last raster
+            image_file = pil_image = img_bytes = images = None  # noqa: F841 — drop the last raster
 
             if tokens:
                 page_str = (text + "\n\n" + "\n\n".join(tokens)).strip() if text else "\n\n".join(tokens)
@@ -844,6 +900,19 @@ def pdf_to_text(
         del reader
         gc.collect()
 
-    if rendered_pages:
-        logger.info("pdf_to_text: rendered %d layered-scan page(s) as one picture each", rendered_pages)
+    if rendered_pages - oversized_pages:
+        logger.info(
+            "pdf_to_text: rendered %d layered-scan page(s) as one picture each",
+            rendered_pages - oversized_pages,
+        )
+    if oversized_pages:
+        logger.info(
+            "pdf_to_text: rendered %d page(s) as one picture each instead of decoding an "
+            "embedded image over %d pixels", oversized_pages, max_pixels,
+        )
+    if dropped_oversized:
+        logger.warning(
+            "pdf_to_text: left out %d embedded image(s) over %d pixels (page render failed)",
+            dropped_oversized, max_pixels,
+        )
     return "\n\n".join(pages_out).strip()

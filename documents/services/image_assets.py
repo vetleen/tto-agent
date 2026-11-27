@@ -165,7 +165,12 @@ class EmbeddedImageDescriberBase:
         # lower tokens) and shrinks the working set held during phase 2. Format is
         # preserved (allow_transcode=False) so the stored content_type stays valid.
         img_bytes = raw
-        from core.images import optimize_for_vision, to_vision_format
+        from core.images import (
+            optimize_for_vision,
+            oversized_dimensions,
+            oversized_image_label,
+            to_vision_format,
+        )
 
         # JPEG 2000 / TIFF / BMP (common in scanned PDFs) are accepted by no
         # vision provider and shown by few browsers: store and describe a
@@ -180,6 +185,16 @@ class EmbeddedImageDescriberBase:
             opt = optimize_for_vision(raw, allow_transcode=False)
             if opt is not None and len(opt[0]) < len(raw):
                 img_bytes = opt[0]
+            elif opt is None:
+                # Both passes refused it. When that is because it is over the
+                # pixel cap, the raw bytes must not be stored or sent to the
+                # vision model at full size: leave a text note, no asset.
+                too_big = oversized_dimensions(raw)
+                if too_big is not None:
+                    logger.warning(
+                        "Embedded image %d skipped: over the pixel cap (%dx%d)", idx, *too_big,
+                    )
+                    return f"[Image {idx}: {oversized_image_label(*too_big)}]"
 
         sha = hashlib.sha256(img_bytes).hexdigest()
 

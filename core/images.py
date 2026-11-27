@@ -40,6 +40,34 @@ _FORMAT_CONTENT_TYPE = {
 _MAX_IMAGE_PIXELS = 50_000_000
 
 
+def oversized_dimensions(raw_bytes: bytes) -> tuple[int, int] | None:
+    """``(width, height)`` when *raw_bytes* is an image over the pixel cap, else
+    ``None`` (within the cap, or not an image Pillow can open). Header only — no
+    pixel is decoded. ``(0, 0)`` when Pillow itself refuses to open it as a
+    decompression bomb, so its size is unknown.
+
+    For callers that must tell "rejected because it is huge" from "not a usable
+    image" after :func:`optimize_for_vision` / :func:`to_vision_format` returned
+    ``None`` — a huge image must never be stored or sent to a model raw.
+    """
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            if img.width * img.height > _MAX_IMAGE_PIXELS:
+                return img.width, img.height
+            return None
+    except Image.DecompressionBombError:
+        return 0, 0
+    except Exception:
+        return None
+
+
+def oversized_image_label(width: int, height: int) -> str:
+    """The text shown in place of an image that was too large to process."""
+    if width and height:
+        return f"too large to process ({width}×{height} px)"
+    return "too large to process"
+
+
 def sanitize_raster_image(raw_bytes: bytes) -> tuple[bytes, str] | None:
     """Validate *raw_bytes* as a supported raster image and return
     ``(safe_bytes, content_type)`` re-encoded with metadata stripped, or

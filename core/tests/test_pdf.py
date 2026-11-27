@@ -445,6 +445,133 @@ class PdfLayeredScanTests(SimpleTestCase):
         self.assertEqual(len(calls), 1)
 
 
+def _nested_image_pdf(layer, text: str) -> bytes:
+    """One page that paints *layer* through a form XObject (``/Fm0`` holds
+    ``/Im0``), so the image is absent from the page's own resources."""
+    form_ops = b"q 300 0 0 200 40 300 cm /Im0 Do Q"
+    page_ops = b"/Fm0 Do\nBT /F1 12 Tf 40 800 Td (" + text.encode("latin-1") + b") Tj ET"
+    objs = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[4 0 R]/Count 1>>",
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 5 0 R"
+        b"/Resources<</Font<</F1 3 0 R>>/XObject<</Fm0 6 0 R>>>>>>",
+        b"<</Length " + str(len(page_ops)).encode() + b">>stream\n" + page_ops + b"\nendstream",
+        b"<</Type/XObject/Subtype/Form/BBox[0 0 595 842]/Resources<</XObject<</Im0 7 0 R>>>>"
+        b"/Length " + str(len(form_ops)).encode() + b">>stream\n" + form_ops + b"\nendstream",
+        b"<</Type/XObject/Subtype/Image/Width " + str(layer["w"]).encode() + b"/Height "
+        + str(layer["h"]).encode() + b"/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode"
+        b"/Length " + str(len(layer["data"])).encode() + b">>stream\n" + layer["data"] + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += str(i).encode() + b" 0 obj" + body + b"endobj\n"
+    xref_pos = len(out)
+    n = len(objs) + 1
+    out += b"xref\n0 " + str(n).encode() + b"\n0000000000 65535 f \n"
+    for off in offsets:
+        out += ("%010d 00000 n \n" % off).encode()
+    out += b"trailer<</Size " + str(n).encode() + b"/Root 1 0 R>>\nstartxref\n" + str(xref_pos).encode() + b"\n%%EOF"
+    return bytes(out)
+
+
+class PdfOversizedImageTests(SimpleTestCase):
+    """An embedded image over ``PDF_MAX_IMAGE_PIXELS`` is never decoded by pypdf
+    (it cost 1.2 GB for a 141 MP JPEG, WILFRED-AT): its page is rendered as one
+    picture, or the image is left out when the render fails. The cap is lowered
+    so the fixtures stay small: 300x200 is over it, 150x150 under."""
+
+    TEXT = "Figure 1 shows the site plan in full"
+
+    def _run(self, pdf, **kw):
+        """``(out, sink calls, ids pypdf was asked to decode)``."""
+        from unittest import mock
+
+        from pypdf import PageObject
+
+        sink, calls = _sized_sink()
+        real = PageObject._get_image
+        decoded = []
+
+        def spy(page, image_id, *a, **k):
+            decoded.append(image_id)
+            return real(page, image_id, *a, **k)
+
+        with override_settings(PDF_MAX_IMAGE_PIXELS=30_000), \
+             mock.patch.object(PageObject, "_get_image", spy):
+            out = pdf_to_text(pdf, image_sink=sink, **kw)
+        return out, calls, decoded
+
+    def test_page_with_oversized_image_renders_as_one_picture(self):
+        pdf = _layered_pdf([([_jpeg_layer(300, 200)], self.TEXT)])
+        with self.assertLogs("core.pdf", level="INFO") as logs:
+            out, calls, decoded = self._run(pdf)
+        self.assertEqual(decoded, [])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["content_type"], "image/jpeg")
+        self.assertEqual(calls[0]["alt_text"], "Page 1")
+        self.assertEqual(max(calls[0]["size"]), 1568)
+        self.assertIn(self.TEXT, out)
+        self.assertIn("[[image:fake-1|", out)
+        self.assertTrue(any("instead of decoding" in line for line in logs.output))
+        self.assertFalse(any("layered-scan" in line for line in logs.output))
+
+    def test_other_images_on_the_page_are_covered_by_the_render(self):
+        layers = [_jpeg_layer(300, 200), _jpeg_layer(150, 150, (30, 30, 200))]
+        out, calls, decoded = self._run(_layered_pdf([(layers, self.TEXT)]))
+        self.assertEqual(decoded, [])
+        self.assertEqual([c["alt_text"] for c in calls], ["Page 1"])
+
+    def test_only_the_affected_page_is_rendered(self):
+        big = ([_jpeg_layer(300, 200)], self.TEXT)
+        small = ([_jpeg_layer(150, 150, (30, 30, 200))], "An ordinary page with one figure")
+        out, calls, decoded = self._run(_layered_pdf([big, small]))
+        self.assertEqual(decoded, ["/Im0"])  # page 2's image only
+        self.assertEqual([(c["alt_text"], c["size"]) for c in calls], [("Page 1", calls[0]["size"]), ("", (150, 150))])
+
+    def test_render_failure_leaves_the_oversized_image_out(self):
+        from unittest import mock
+
+        layers = [_jpeg_layer(300, 200), _jpeg_layer(150, 150, (30, 30, 200))]
+        with mock.patch("core.pdf._PdfiumDoc.render_page_jpeg", return_value=None), \
+             self.assertLogs("core.pdf", level="WARNING") as logs:
+            out, calls, decoded = self._run(_layered_pdf([(layers, self.TEXT)]))
+        self.assertEqual(decoded, ["/Im1"])
+        self.assertEqual([c["size"] for c in calls], [(150, 150)])
+        self.assertIn("[Image omitted: too large to process (300×200 px)]", out)
+        self.assertIn(self.TEXT, out)
+        self.assertTrue(any("left out 1 embedded image" in line for line in logs.output))
+
+    def test_layered_page_render_failure_skips_its_oversized_background(self):
+        from unittest import mock
+
+        # MRC page: 620x877 background (over the cap) plus two small masks.
+        with mock.patch("core.pdf._PdfiumDoc.render_page_jpeg", return_value=None), \
+             self.assertLogs("core.pdf", level="WARNING"):
+            out, calls, decoded = self._run(_layered_pdf([_mrc_page()]))
+        self.assertEqual(decoded, ["/Im1", "/Im2"])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("[Image omitted: too large to process (620×877 px)]", out)
+
+    def test_image_nested_in_a_form_xobject_is_detected(self):
+        out, calls, decoded = self._run(_nested_image_pdf(_jpeg_layer(300, 200), self.TEXT))
+        self.assertEqual(decoded, [])
+        self.assertEqual([c["alt_text"] for c in calls], ["Page 1"])
+
+    def test_nested_image_under_the_cap_is_still_extracted(self):
+        out, calls, decoded = self._run(_nested_image_pdf(_jpeg_layer(150, 150), self.TEXT))
+        # pypdf resolves a nested id by recursing: the path, then the leaf.
+        self.assertEqual(decoded[0], ["/Fm0", "/Im0"])
+        self.assertEqual([(c["alt_text"], c["size"]) for c in calls], [("", (150, 150))])
+
+    def test_default_cap_leaves_ordinary_images_alone(self):
+        sink, calls = _sized_sink()
+        pdf_to_text(_layered_pdf([([_jpeg_layer(300, 200)], self.TEXT)]), image_sink=sink)
+        self.assertEqual([(c["alt_text"], c["size"]) for c in calls], [("", (300, 200))])
+
+
 def _form_pdf(*, with_acroform: bool = True, appearances: bool = False) -> bytes:
     """A one-page filled-in form: printed labels in the content stream, answers
     only in AcroForm widgets (what a PDF filled in Acrobat looks like).

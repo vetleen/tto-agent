@@ -8,7 +8,13 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from PIL import Image
 
-from core.images import optimize_for_vision, sanitize_raster_image, to_vision_format
+from core.images import (
+    optimize_for_vision,
+    oversized_dimensions,
+    oversized_image_label,
+    sanitize_raster_image,
+    to_vision_format,
+)
 
 
 def _img_bytes(fmt="PNG", size=(4, 4), color=(255, 0, 0), mode="RGB"):
@@ -16,6 +22,33 @@ def _img_bytes(fmt="PNG", size=(4, 4), color=(255, 0, 0), mode="RGB"):
     buf = io.BytesIO()
     img.save(buf, format=fmt)
     return buf.getvalue()
+
+
+class OversizedDimensionsTests(TestCase):
+    """``oversized_dimensions`` tells "too many pixels" from "not an image"."""
+
+    def test_image_within_the_cap_is_none(self):
+        self.assertIsNone(oversized_dimensions(_img_bytes("PNG", size=(50, 40))))
+
+    def test_image_over_the_cap_reports_its_size(self):
+        with patch("core.images._MAX_IMAGE_PIXELS", 100):
+            self.assertEqual(oversized_dimensions(_img_bytes("PNG", size=(50, 40))), (50, 40))
+            # Any format Pillow opens counts, not only the ones we can re-encode.
+            self.assertEqual(oversized_dimensions(_img_bytes("TIFF", size=(50, 40))), (50, 40))
+
+    def test_garbage_is_none(self):
+        with patch("core.images._MAX_IMAGE_PIXELS", 100):
+            self.assertIsNone(oversized_dimensions(b"this is not an image"))
+            self.assertIsNone(oversized_dimensions(b""))
+
+    def test_pillow_bomb_error_counts_as_oversized_with_unknown_size(self):
+        # Pillow refuses to open anything over twice its own limit.
+        with patch("PIL.Image.MAX_IMAGE_PIXELS", 100):
+            self.assertEqual(oversized_dimensions(_img_bytes("PNG", size=(50, 40))), (0, 0))
+
+    def test_label(self):
+        self.assertEqual(oversized_image_label(300, 200), "too large to process (300×200 px)")
+        self.assertEqual(oversized_image_label(0, 0), "too large to process")
 
 
 class SanitizeRasterImageTests(TestCase):
