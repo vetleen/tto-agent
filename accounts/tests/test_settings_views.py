@@ -1622,6 +1622,136 @@ class AgentAttachSkillsPreferenceViewTests(TestCase):
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
+class FontScalePreferenceViewTests(TestCase):
+    """Accessibility: text size for chat and canvas."""
+
+    def setUp(self):
+        self.password = "test-pass-123"
+        self.user = User.objects.create_user(
+            email="fontscale@example.com", password=self.password,
+        )
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.url = reverse("accounts:preferences_font_scale_update")
+
+    def _post(self, payload):
+        body = payload if isinstance(payload, str) else json.dumps(payload)
+        return self.client.post(self.url, body, content_type="application/json")
+
+    def _stored(self):
+        return UserSettings.objects.get(user=self.user).preferences
+
+    def test_requires_login(self):
+        response = self._post({"chat_font_scale": 125})
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn("chat_font_scale", self._stored())
+
+    def test_rejects_get(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_sets_chat_only(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self._post({"chat_font_scale": 150})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"ok": True, "chat_font_scale": 150, "canvas_font_scale": 100},
+        )
+        self.assertEqual(self._stored()["chat_font_scale"], 150)
+        self.assertNotIn("canvas_font_scale", self._stored())
+
+    def test_sets_canvas_without_touching_chat(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"chat_font_scale": 125})
+        response = self._post({"canvas_font_scale": 175})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"ok": True, "chat_font_scale": 125, "canvas_font_scale": 175},
+        )
+        self.assertEqual(self._stored()["chat_font_scale"], 125)
+        self.assertEqual(self._stored()["canvas_font_scale"], 175)
+
+    def test_sets_both_together(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self._post({"chat_font_scale": 175, "canvas_font_scale": 125})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._stored()["chat_font_scale"], 175)
+        self.assertEqual(self._stored()["canvas_font_scale"], 125)
+
+    def test_default_removes_the_key(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"chat_font_scale": 150})
+        response = self._post({"chat_font_scale": 100})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["chat_font_scale"], 100)
+        self.assertNotIn("chat_font_scale", self._stored())
+
+    def test_keeps_other_preferences(self):
+        settings_obj = UserSettings.objects.get(user=self.user)
+        settings_obj.preferences = {"theme": "dark"}
+        settings_obj.save()
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"canvas_font_scale": 125})
+        self.assertEqual(self._stored(), {"theme": "dark", "canvas_font_scale": 125})
+
+    def test_invalid_values_return_400_and_write_nothing(self):
+        self.client.login(email=self.user.email, password=self.password)
+        for junk in (110, 0, 200, "150", 1.5, True, None, [125], {"a": 1}):
+            with self.subTest(junk=junk):
+                response = self._post({"chat_font_scale": junk})
+                self.assertEqual(response.status_code, 400)
+                self.assertNotIn("chat_font_scale", self._stored())
+
+    def test_one_invalid_value_rejects_the_whole_request(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self._post({"chat_font_scale": 125, "canvas_font_scale": 999})
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("chat_font_scale", self._stored())
+        self.assertNotIn("canvas_font_scale", self._stored())
+
+    def test_empty_or_unrelated_body_returns_400(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self.assertEqual(self._post({}).status_code, 400)
+        self.assertEqual(self._post({"font": 125}).status_code, 400)
+        self.assertEqual(self._post("not-json").status_code, 400)
+
+    def test_saved_value_resolves_on_the_next_read(self):
+        from core.preferences import get_preferences
+
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"chat_font_scale": 175, "canvas_font_scale": 150})
+        prefs = get_preferences(User.objects.get(pk=self.user.pk))
+        self.assertEqual(prefs.chat_font_scale, 175)
+        self.assertEqual(prefs.canvas_font_scale, 150)
+
+    def test_settings_page_shows_the_section_with_defaults_checked(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self.client.get(reverse("accounts:settings"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="accessibility"')
+        self.assertContains(response, 'href="#accessibility"')
+        for label in ("Default", "Large", "Larger", "Largest"):
+            self.assertContains(response, f">{label}</span>", count=2)
+        html = response.content.decode()
+        self.assertRegex(html, r'name="chat_font_scale" value="100"[^>]* checked>')
+        self.assertRegex(html, r'name="canvas_font_scale" value="100"[^>]* checked>')
+        self.assertNotRegex(html, r'name="chat_font_scale" value="1[257][05]"[^>]* checked>')
+
+    def test_settings_page_checks_the_stored_levels(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"chat_font_scale": 175, "canvas_font_scale": 125})
+        html = self.client.get(reverse("accounts:settings")).content.decode()
+        self.assertRegex(html, r'name="chat_font_scale" value="175"[^>]* checked>')
+        self.assertRegex(html, r'name="canvas_font_scale" value="125"[^>]* checked>')
+        self.assertNotRegex(html, r'name="chat_font_scale" value="100"[^>]* checked>')
+        self.assertNotRegex(html, r'name="canvas_font_scale" value="100"[^>]* checked>')
+        # Each sample is drawn at its own level.
+        self.assertIn("font-size: calc(0.875rem * 175 / 100)", html)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
 class TierValidationOnModelUpdateTests(TestCase):
     """Organization-managed model defaults accept any allowed model."""
 

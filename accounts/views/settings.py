@@ -25,8 +25,13 @@ from chat.auto_model import AUTO_FEATURE_KEYS as _AUTO_FEATURE_KEYS
 from core.preferences import (
     CHAT_AUTO_DEFAULT_PREF,
     DECISIONS_QUICK_PREF,
+    DEFAULT_FONT_SCALE,
+    FONT_SCALE_LEVELS,
+    FONT_SCALE_PREFS,
     SUBAGENT_TIER_FEATURES,
     SUBAGENT_TIERS,
+    is_font_scale,
+    valid_font_scale,
 )
 
 logger = logging.getLogger(__name__)
@@ -144,6 +149,25 @@ def settings_page(request):
         "transcription_language_choices": TRANSCRIPTION_LANGUAGE_CHOICES,
         "resolved_transcription_language": prefs.transcription_language,
         "allow_agent_attach_skills": prefs.allow_agent_attach_skills,
+        "font_scale_groups": [
+            {
+                "key": "chat_font_scale",
+                "title": "Chat text size",
+                "help": "Messages and the message box.",
+                "sample": "Here is a short summary of the invention disclosure and the next steps.",
+                "mono": False,
+                "current": prefs.chat_font_scale,
+            },
+            {
+                "key": "canvas_font_scale",
+                "title": "Canvas text size",
+                "help": "The canvas editor and its preview.",
+                "sample": "## Next steps for the patent application",
+                "mono": True,
+                "current": prefs.canvas_font_scale,
+            },
+        ],
+        "font_scale_levels": FONT_SCALE_LEVELS,
         "assistant_name": django_settings.ASSISTANT_NAME,
         "preference_warnings": prefs.warnings,
     })
@@ -220,6 +244,40 @@ def preferences_agent_attach_skills_update(request):
 
     update_user_preferences(request.user, mutate)
     return JsonResponse({"ok": True, "enabled": enabled})
+
+
+@login_required
+@require_POST
+def preferences_font_scale_update(request):
+    """Set the user's text size for chat and/or canvas (Accessibility).
+
+    Body: ``{"chat_font_scale": 125}`` and/or ``{"canvas_font_scale": 150}``,
+    each one of ``FONT_SCALE_LEVELS`` (percent). The default is stored as the
+    absence of the key.
+    """
+    data, err = _parse_json_body(request)
+    if err:
+        return err
+
+    changes = {key: data[key] for key in FONT_SCALE_PREFS if key in data}
+    if not changes:
+        return JsonResponse({"error": "No text size given."}, status=400)
+    if not all(is_font_scale(value) for value in changes.values()):
+        return JsonResponse({"error": "Unsupported text size."}, status=400)
+
+    saved = {}
+
+    def mutate(prefs):
+        for key, value in changes.items():
+            if value == DEFAULT_FONT_SCALE:
+                prefs.pop(key, None)
+            else:
+                prefs[key] = value
+        for key in FONT_SCALE_PREFS:
+            saved[key] = valid_font_scale(prefs.get(key))
+
+    update_user_preferences(request.user, mutate)
+    return JsonResponse({"ok": True, **saved})
 
 
 @login_required

@@ -27,6 +27,24 @@ MAX_CONTEXT_TOKENS = 2_000_000
 # runtime values (e.g. a session that has fallen back reports "chunked").
 LIVE_TRANSCRIPTION_MODES = ("chunked", "realtime", "realtime_with_fallback")
 
+# Text size (Accessibility settings): a per-user scale in percent for the chat's
+# reading/writing text and, separately, the canvas. Chrome never scales. Stored
+# in UserSettings.preferences only when it differs from the default.
+FONT_SCALE_LEVELS = ((100, "Default"), (125, "Large"), (150, "Larger"), (175, "Largest"))
+DEFAULT_FONT_SCALE = 100
+FONT_SCALE_PREFS = ("chat_font_scale", "canvas_font_scale")
+_FONT_SCALE_VALUES = frozenset(value for value, _ in FONT_SCALE_LEVELS)
+
+
+def is_font_scale(value) -> bool:
+    """True for exactly one of the offered levels (an int; never a bool or float)."""
+    return type(value) is int and value in _FONT_SCALE_VALUES
+
+
+def valid_font_scale(value) -> int:
+    """A stored scale as one of the offered levels; anything else is the default."""
+    return value if is_font_scale(value) else DEFAULT_FONT_SCALE
+
 
 @dataclass
 class ResolvedPreferences:
@@ -74,6 +92,9 @@ class ResolvedPreferences:
     # concrete value: "auto" (auto-detect, the system default) or a code like "no".
     transcription_language: str = "auto"
     allow_agent_attach_skills: bool = True
+    # Text size in percent (FONT_SCALE_LEVELS), user-only.
+    chat_font_scale: int = DEFAULT_FONT_SCALE
+    canvas_font_scale: int = DEFAULT_FONT_SCALE
     feature_models: dict[str, str] = field(default_factory=dict)
     # Raw org reasoning pins, prefs["feature_reasoning"]: {feature_key: {"model",
     # "level"}}. Read through resolve_org_feature_reasoning-style checks (the
@@ -729,6 +750,8 @@ def get_preferences(user) -> ResolvedPreferences:
         live_transcription_mode=resolved_live_mode,
         transcription_language=resolved_language,
         allow_agent_attach_skills=allow_agent_attach_skills,
+        chat_font_scale=valid_font_scale(user_prefs.get("chat_font_scale")),
+        canvas_font_scale=valid_font_scale(user_prefs.get("canvas_font_scale")),
         feature_models=feature_models,
         feature_reasoning={
             k: v for k, v in (org_prefs.get("feature_reasoning") or {}).items()

@@ -207,6 +207,57 @@ class ThemeFromPreferencesTest(TestCase):
         self.assertEqual(prefs.theme, "system")
 
 
+@override_settings(
+    LLM_DEFAULT_MODEL="openai/gpt-5.4",
+    LLM_DEFAULT_MEDIUM_MODEL="",
+    LLM_DEFAULT_CHEAP_MODEL="",
+)
+@patch("llm.service.policies.get_allowed_models", return_value=["openai/gpt-5.4"])
+@patch("llm.tools.registry.get_tool_registry")
+class FontScalePreferencesTest(TestCase):
+    """Text size for chat and canvas: user-only, validated on read."""
+
+    def _prefs(self, mock_registry, stored=None):
+        mock_registry.return_value.list_tools.return_value = {}
+        self._n = getattr(self, "_n", 0) + 1
+        user = _create_user(email=f"fontscale{self._n}@example.com")
+        if stored is not None:
+            settings = UserSettings.objects.get(user=user)
+            settings.preferences = stored
+            settings.save()
+        return get_preferences(user)
+
+    def test_defaults_to_100(self, mock_registry, mock_allowed):
+        prefs = self._prefs(mock_registry)
+        self.assertEqual(prefs.chat_font_scale, 100)
+        self.assertEqual(prefs.canvas_font_scale, 100)
+
+    def test_stored_levels_are_independent(self, mock_registry, mock_allowed):
+        prefs = self._prefs(mock_registry, {"chat_font_scale": 175})
+        self.assertEqual(prefs.chat_font_scale, 175)
+        self.assertEqual(prefs.canvas_font_scale, 100)
+
+        prefs = self._prefs(mock_registry, {"canvas_font_scale": 125})
+        self.assertEqual(prefs.chat_font_scale, 100)
+        self.assertEqual(prefs.canvas_font_scale, 125)
+
+    def test_invalid_stored_value_resolves_to_default(self, mock_registry, mock_allowed):
+        for junk in (110, 1000, "150", 1.5, True, None, [125], "</style>"):
+            with self.subTest(junk=junk):
+                prefs = self._prefs(
+                    mock_registry, {"chat_font_scale": junk, "canvas_font_scale": junk},
+                )
+                self.assertEqual(prefs.chat_font_scale, 100)
+                self.assertEqual(prefs.canvas_font_scale, 100)
+
+    def test_every_offered_level_is_valid(self, mock_registry, mock_allowed):
+        from core.preferences import FONT_SCALE_LEVELS, valid_font_scale
+
+        self.assertEqual([v for v, _ in FONT_SCALE_LEVELS], [100, 125, 150, 175])
+        for value, _label in FONT_SCALE_LEVELS:
+            self.assertEqual(valid_font_scale(value), value)
+
+
 class OrgDefaultModelTest(TestCase):
     """Org can set a default model per tier."""
 
