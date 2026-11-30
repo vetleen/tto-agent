@@ -1008,6 +1008,9 @@ def chat_home(request):
         request,
         "chat/chat.html",
         {
+            # Text size (Accessibility settings) as CSS multipliers, e.g. "1.25".
+            "chat_font_scale": f"{prefs.chat_font_scale / 100:g}",
+            "canvas_font_scale": f"{prefs.canvas_font_scale / 100:g}",
             "thread": thread,
             # Attachment upload caps (bytes) — the frontend derives its limit and
             # label from these so client + server agree (images downscaled → larger).

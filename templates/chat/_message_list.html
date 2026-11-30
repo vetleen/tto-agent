@@ -86,7 +86,7 @@
         {# md-pending: this ships RAW markdown as text and is rewritten to HTML by #}
         {# renderServerMarkdown(). The class keeps it hidden until then — see the #}
         {# html.md-gate rule in chat.html's extra_head block. #}
-        <div class="text-sm text-body{% if m.activity %} mt-1{% endif %} wmsg__answer markdown-content md-pending">{{ m.content }}</div>
+        <div class="wf-chat-text text-body{% if m.activity %} mt-1{% endif %} wmsg__answer markdown-content md-pending">{{ m.content }}</div>
         {% with r=m.metadata.auto_route %}{% if r %}
         <div class="wmsg__route self-start mt-1 text-xs text-body/40" title="Model chosen automatically{% if r.thinking_label %} · reasoning: {{ r.thinking_label }}{% endif %}{% if r.source == 'cached' %} · kept the previous model while its prompt cache is warm{% elif r.source == 'skill' %} · preferred by an attached skill{% elif r.source == 'fallback' %} · default (the automatic choice was unavailable){% endif %}">Auto · {{ r.model_display }}{% if r.thinking_label %} ({{ r.thinking_label }}){% endif %}</div>
         {% endif %}{% endwith %}

@@ -719,6 +719,79 @@ class ChatHomeModelChoicesTests(TestCase):
         self.assertContains(response, 'nonce="')
 
 
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class ChatTextSizeTests(TestCase):
+    """The Accessibility text-size settings reach the chat page as CSS variables,
+    and only the reading/writing text is sized by them."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="textsize@example.com", password="testpass")
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.client.force_login(self.user)
+
+    def _set(self, **prefs):
+        from accounts.services import update_user_preferences
+
+        update_user_preferences(self.user, lambda p: p.update(prefs))
+
+    def test_default_user_gets_scale_one(self):
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, ":root { --wf-chat-scale: 1; --wf-canvas-scale: 1; }")
+
+    def test_stored_levels_are_emitted_independently(self):
+        self._set(chat_font_scale=175, canvas_font_scale=125)
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, ":root { --wf-chat-scale: 1.75; --wf-canvas-scale: 1.25; }")
+
+    def test_junk_stored_value_falls_back_to_one(self):
+        self._set(chat_font_scale="1; } body { display: none", canvas_font_scale=9000)
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, ":root { --wf-chat-scale: 1; --wf-canvas-scale: 1; }")
+        self.assertNotContains(response, "} body { display: none")
+
+    def test_server_rendered_answer_uses_the_scaled_text_class(self):
+        thread = ChatThread.objects.create(created_by=self.user)
+        ChatMessage.objects.create(thread=thread, role="user", content="Hello")
+        ChatMessage.objects.create(thread=thread, role="assistant", content="Final answer.")
+        response = self.client.get(reverse("chat_home"), {"thread": str(thread.id)})
+        self.assertContains(response, 'class="wf-chat-text text-body wmsg__answer markdown-content md-pending"')
+
+    def test_answer_markup_is_in_sync_between_server_and_client(self):
+        """The answer element exists twice (the partial and the streaming JS); both
+        must take their size from the setting, never from a fixed utility."""
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+
+        templates = Path(settings.BASE_DIR) / "templates"
+        sources = {
+            "_message_list.html": (templates / "chat" / "_message_list.html").read_text(encoding="utf-8"),
+            "chat.html": (templates / "chat" / "chat.html").read_text(encoding="utf-8"),
+        }
+        for name, source in sources.items():
+            answers = re.findall(r'class="([^"]*\bwmsg__answer\b[^"]*)"', source)
+            self.assertTrue(answers, name)
+            for classes in answers:
+                self.assertIn("wf-chat-text", classes, name)
+                self.assertNotRegex(classes, r"\btext-(xs|sm|base|lg)\b", name)
+        composer = re.search(r'id="message-input"[^>]*class="([^"]*)"', sources["chat.html"], re.S)
+        self.assertIn("wf-chat-text", composer.group(1))
+
+    def test_shared_markdown_styles_scale_only_through_the_variable(self):
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+
+        css = (Path(settings.BASE_DIR) / "templates" / "_markdown_styles.html").read_text(encoding="utf-8")
+        # Unset variable = 1, so pages that never set it are unchanged.
+        for size in re.findall(r"font-size:\s*([^;]+);", css):
+            if "rem" in size:
+                self.assertIn("var(--wf-md-scale, 1)", size)
+
+
 @override_settings(
     ALLOWED_HOSTS=["testserver"],
     LLM_ALLOWED_MODELS=["anthropic/claude-sonnet-4-5-20250929"],
