@@ -779,6 +779,25 @@ class ChatTextSizeTests(TestCase):
         composer = re.search(r'id="message-input"[^>]*class="([^"]*)"', sources["chat.html"], re.S)
         self.assertIn("wf-chat-text", composer.group(1))
 
+    def test_canvas_editor_and_preview_follow_the_canvas_scale(self):
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "#canvas-editor { --wf-editor-scale: var(--wf-canvas-scale, 1); }")
+        html = response.content.decode()
+        preview = re.search(r'<div id="canvas-preview"\s+class="([^"]*)"', html)
+        self.assertNotRegex(preview.group(1), r"\btext-(xs|sm|base|lg)\b")
+        self.assertRegex(
+            html, r"#canvas-preview \{ font-size: calc\(0\.875rem \* var\(--wf-canvas-scale, 1\)\)",
+        )
+        # The editor theme (shared by every editor on the site) only scales where a
+        # host sets the variable.
+        editor = (Path(settings.BASE_DIR) / "static" / "src" / "editor" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('fontSize: "calc(0.875rem * var(--wf-editor-scale, 1))"', editor)
+
     def test_shared_markdown_styles_scale_only_through_the_variable(self):
         import re
         from pathlib import Path

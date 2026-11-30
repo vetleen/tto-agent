@@ -440,7 +440,9 @@ function buildTheme(v, dark) {
       "&": {
         backgroundColor: "transparent",
         color: v.text,
-        fontSize: "0.875rem",
+        // --wf-editor-scale is set by a host that offers a text-size choice (the
+        // chat canvas, from the user's Accessibility setting); unset = 1.
+        fontSize: "calc(0.875rem * var(--wf-editor-scale, 1))",
       },
       "&.cm-focused": { outline: "none" },
       ".cm-scroller": { fontFamily: MONO, lineHeight: "1.6", overflow: "auto" },

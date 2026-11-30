@@ -133,6 +133,9 @@
      text container sets it to its own surface's scale. */
   :root { --wf-chat-scale: {{ chat_font_scale|default:"1" }}; --wf-canvas-scale: {{ canvas_font_scale|default:"1" }}; }
   .wf-chat-text { font-size: calc(0.875rem * var(--wf-chat-scale, 1)); line-height: calc(1.25 / 0.875); --wf-md-scale: var(--wf-chat-scale, 1); }
+  /* Canvas: the editor theme (static/src/editor) reads --wf-editor-scale. */
+  #canvas-editor { --wf-editor-scale: var(--wf-canvas-scale, 1); }
+  #canvas-preview { font-size: calc(0.875rem * var(--wf-canvas-scale, 1)); line-height: calc(1.25 / 0.875); --wf-md-scale: var(--wf-canvas-scale, 1); }
   :root {
     --wf-card: var(--color-neutral-primary-soft);
     --wf-page: var(--color-neutral-primary);
@@ -726,7 +729,7 @@
   <div class="flex-1 overflow-hidden relative">
     <div id="canvas-editor" class="absolute inset-0 overflow-hidden"></div>
     <div id="canvas-preview"
-      class="hidden absolute inset-0 overflow-y-auto px-4 py-3 text-sm text-body markdown-content"></div>
+      class="hidden absolute inset-0 overflow-y-auto px-4 py-3 text-body markdown-content"></div>
   </div>
   {# Canvas footer #}
   <div class="flex items-center justify-between px-4 py-1.5 border-t border-default bg-neutral-primary-soft shrink-0">
