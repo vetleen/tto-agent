@@ -130,7 +130,10 @@ class EmailValidationSubprocessTests(TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
 
 
-_PRINT_BACKEND = "from config import settings; print('BACKEND=' + settings.EMAIL_BACKEND)"
+_PRINT_BACKEND = (
+    "from config import settings; print('BACKEND=' + settings.EMAIL_BACKEND); "
+    "print('RESET=' + str(settings.PASSWORD_RESET_ENABLED))"
+)
 _CONSOLE = "django.core.mail.backends.console.EmailBackend"
 _DISCARD = "core.email_backends.DiscardEmailBackend"
 
@@ -145,6 +148,7 @@ class ConsoleBackendNeverDeployedTests(TestCase):
         )
         self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
         self.assertIn(f"BACKEND={_DISCARD}", result.stdout)
+        self.assertIn("RESET=False", result.stdout)
 
     def test_explicit_console_backend_with_debug_off_is_discard(self) -> None:
         result = _subprocess_load_settings(
@@ -152,6 +156,7 @@ class ConsoleBackendNeverDeployedTests(TestCase):
         )
         self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
         self.assertIn(f"BACKEND={_DISCARD}", result.stdout)
+        self.assertIn("RESET=False", result.stdout)
 
     def test_console_backend_kept_for_local_debug(self) -> None:
         result = _subprocess_load_settings(
@@ -159,6 +164,22 @@ class ConsoleBackendNeverDeployedTests(TestCase):
         )
         self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
         self.assertIn(f"BACKEND={_CONSOLE}", result.stdout)
+        self.assertIn("RESET=True", result.stdout)
+
+    def test_password_reset_enabled_with_real_backend(self) -> None:
+        result = _subprocess_load_settings(
+            {
+                "DJANGO_DEBUG": "False",
+                "DJANGO_EMAIL_BACKEND": "anymail.backends.mailgun.EmailBackend",
+                "EMAIL_SENDING_ENABLED": "true",
+                "DEFAULT_FROM_EMAIL": "noreply@example.com",
+                "MAILGUN_API_KEY": "key",
+                "MAILGUN_SENDER_DOMAIN": "example.com",
+            },
+            _PRINT_BACKEND,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+        self.assertIn("RESET=True", result.stdout)
 
 
 @override_settings(EMAIL_BACKEND=_DISCARD, ALLOWED_HOSTS=["testserver"])

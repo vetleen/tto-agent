@@ -1,5 +1,5 @@
 from django.contrib.auth import views as auth_views
-from django.urls import include, path, reverse_lazy
+from django.urls import path, reverse_lazy
 from django.views.generic import TemplateView
 
 from .forms import (
@@ -11,6 +11,9 @@ from .forms import (
 from .views.auth import (
     LoginView,
     PasswordChangeView,
+    PasswordResetCompleteView,
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
     PasswordResetView,
     no_org,
     suspended,
@@ -148,6 +151,13 @@ urlpatterns = [
         name="password_change",
     ),
     path(
+        "password_change/done/",
+        auth_views.PasswordChangeDoneView.as_view(),
+        name="password_change_done",
+    ),
+    # The four password-reset-by-email routes. Each view answers 404 while
+    # settings.PASSWORD_RESET_ENABLED is False (no email leaves the app).
+    path(
         "password_reset/",
         PasswordResetView.as_view(
             form_class=CustomPasswordResetForm,
@@ -156,12 +166,22 @@ urlpatterns = [
         name="password_reset",
     ),
     path(
+        "password_reset/done/",
+        PasswordResetDoneView.as_view(),
+        name="password_reset_done",
+    ),
+    path(
         "reset/<uidb64>/<token>/",
-        auth_views.PasswordResetConfirmView.as_view(
+        PasswordResetConfirmView.as_view(
             form_class=CustomSetPasswordForm,
             success_url=reverse_lazy("accounts:password_reset_complete"),
         ),
         name="password_reset_confirm",
+    ),
+    path(
+        "reset/done/",
+        PasswordResetCompleteView.as_view(),
+        name="password_reset_complete",
     ),
     path("suspended/", suspended, name="suspended"),
     path("no-org/", no_org, name="no_org"),
@@ -170,5 +190,7 @@ urlpatterns = [
         TemplateView.as_view(template_name="registration/logged_out.html"),
         name="logged_out",
     ),
-    path("", include("django.contrib.auth.urls")),
+    # Explicit instead of include("django.contrib.auth.urls"): the include also
+    # registers the password-reset routes with Django's stock, ungated views.
+    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
 ]

@@ -139,3 +139,94 @@ class AuthViewsTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "This reset link didn't work")
+
+
+@override_settings(
+    ALLOWED_HOSTS=["testserver"],
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+)
+class PasswordResetDisabledTests(TestCase):
+    """While no email leaves the app the reset-by-email URLs answer 404."""
+
+    def setUp(self) -> None:
+        self.password = "test-pass-123"
+        self.user = get_user_model().objects.create_user(
+            email="tester@example.com", password=self.password
+        )
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+
+    def _valid_confirm_path(self) -> str:
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        return reverse(
+            "accounts:password_reset_confirm",
+            kwargs={
+                "uidb64": urlsafe_base64_encode(force_bytes(self.user.pk)),
+                "token": default_token_generator.make_token(self.user),
+            },
+        )
+
+    def _reset_paths(self) -> list[str]:
+        return [
+            reverse("accounts:password_reset"),
+            reverse("accounts:password_reset_done"),
+            self._valid_confirm_path(),
+            reverse("accounts:password_reset_complete"),
+        ]
+
+    def test_paths_are_the_documented_ones(self) -> None:
+        self.assertEqual(reverse("accounts:password_reset"), "/accounts/password_reset/")
+        self.assertEqual(reverse("accounts:password_reset_done"), "/accounts/password_reset/done/")
+        self.assertEqual(reverse("accounts:password_reset_complete"), "/accounts/reset/done/")
+        self.assertTrue(self._valid_confirm_path().startswith("/accounts/reset/"))
+
+    @override_settings(PASSWORD_RESET_ENABLED=False)
+    def test_all_four_urls_404_on_get_and_post(self) -> None:
+        for path in self._reset_paths():
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+                self.assertEqual(
+                    self.client.post(path, {"email": self.user.email}).status_code, 404
+                )
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(PASSWORD_RESET_ENABLED=False)
+    def test_valid_token_cannot_set_a_password(self) -> None:
+        response = self.client.post(
+            self._valid_confirm_path(),
+            {"new_password1": "reset-pass-789", "new_password2": "reset-pass-789"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(self.client.login(email=self.user.email, password=self.password))
+        self.client.logout()
+        self.assertFalse(self.client.login(email=self.user.email, password="reset-pass-789"))
+
+    def test_all_four_urls_served_when_enabled(self) -> None:
+        for path in self._reset_paths():
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path, follow=True).status_code, 200)
+
+    @override_settings(PASSWORD_RESET_ENABLED=False)
+    def test_login_logout_and_password_change_unaffected(self) -> None:
+        self.assertEqual(self.client.get(reverse("accounts:login")).status_code, 200)
+        self.assertTrue(self.client.login(email=self.user.email, password=self.password))
+        self.assertEqual(self.client.get(reverse("accounts:password_change")).status_code, 200)
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": self.password,
+                "new_password1": "new-pass-456",
+                "new_password2": "new-pass-456",
+            },
+        )
+        self.assertRedirects(response, reverse("accounts:password_change_done"))
+        self.assertEqual(
+            reverse("accounts:password_change_done"), "/accounts/password_change/done/"
+        )
+        response = self.client.post(reverse("accounts:logout"))
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn("_auth_user_id", self.client.session)

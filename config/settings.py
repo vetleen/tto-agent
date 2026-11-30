@@ -297,6 +297,10 @@ EMAIL_BACKEND = os.getenv("DJANGO_EMAIL_BACKEND", "").strip() or _CONSOLE_EMAIL_
 # explicitly, by a backend that drops the message and logs only a count.
 if not DEBUG and EMAIL_BACKEND == _CONSOLE_EMAIL_BACKEND:
     EMAIL_BACKEND = _DISCARD_EMAIL_BACKEND
+# Password reset by email only works when messages actually leave the app. While
+# they are discarded the four reset URLs answer 404 (accounts.views.auth:
+# PasswordResetEnabledMixin); configuring a real backend brings them back.
+PASSWORD_RESET_ENABLED = EMAIL_BACKEND != _DISCARD_EMAIL_BACKEND
 USING_ANYMAIL = EMAIL_BACKEND.startswith("anymail.backends.")
 
 # Application definition
@@ -507,6 +511,9 @@ TESTING = sys.argv[1:2] == ["test"]
 if TESTING:
     RATELIMIT_ENABLE = False
     REQUIRE_ORG_MEMBERSHIP = False
+    # Reset-flow tests must not depend on the machine's DJANGO_DEBUG; the 404
+    # tests opt out with override_settings(PASSWORD_RESET_ENABLED=False).
+    PASSWORD_RESET_ENABLED = True
 
 # Navbar budget bar: get_cached_budget_status TTL. Display-only — budget
 # enforcement always reads live. 0 disables caching; forced off under test

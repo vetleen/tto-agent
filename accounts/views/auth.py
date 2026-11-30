@@ -3,8 +3,15 @@ from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView as BaseLoginView
 from django.contrib.auth.views import PasswordChangeView as BasePasswordChangeView
+from django.contrib.auth.views import (
+    PasswordResetCompleteView as BasePasswordResetCompleteView,
+)
+from django.contrib.auth.views import (
+    PasswordResetConfirmView as BasePasswordResetConfirmView,
+)
+from django.contrib.auth.views import PasswordResetDoneView as BasePasswordResetDoneView
 from django.contrib.auth.views import PasswordResetView as BasePasswordResetView
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.decorators import method_decorator
 from django.views.decorators.http import require_http_methods
@@ -53,9 +60,36 @@ class LoginView(BaseLoginView):
         return super().form_valid(form)
 
 
+class PasswordResetEnabledMixin:
+    """404 for the whole reset-by-email flow while no email leaves the app.
+
+    Without a real email backend the link can never reach the user, so the four
+    URLs that exist only for this flow have no function
+    (``settings.PASSWORD_RESET_ENABLED``). Checked per request, before anything
+    else the view does.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if not getattr(settings, "PASSWORD_RESET_ENABLED", False):
+            raise Http404
+        return super().dispatch(request, *args, **kwargs)
+
+
 @method_decorator(ratelimit(key="ip", rate="3/h", method="POST", block=True), name="post")
-class PasswordResetView(BasePasswordResetView):
+class PasswordResetView(PasswordResetEnabledMixin, BasePasswordResetView):
     extra_email_context = {"assistant_name": settings.ASSISTANT_NAME}
+
+
+class PasswordResetDoneView(PasswordResetEnabledMixin, BasePasswordResetDoneView):
+    pass
+
+
+class PasswordResetConfirmView(PasswordResetEnabledMixin, BasePasswordResetConfirmView):
+    pass
+
+
+class PasswordResetCompleteView(PasswordResetEnabledMixin, BasePasswordResetCompleteView):
+    pass
 
 
 # Throttle the authenticated password-change POST: without a limit the
