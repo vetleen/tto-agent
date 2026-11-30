@@ -287,10 +287,16 @@ CONTENT_SECURITY_POLICY = {
 # CONTENT_SECURITY_POLICY_REPORT_ONLY over weakening the enforced policy.
 
 # Email backend (set before INSTALLED_APPS so we can conditionally add anymail)
-EMAIL_BACKEND = os.getenv(
-    "DJANGO_EMAIL_BACKEND",
-    "django.core.mail.backends.console.EmailBackend",
-)
+_CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+_DISCARD_EMAIL_BACKEND = "core.email_backends.DiscardEmailBackend"
+EMAIL_BACKEND = os.getenv("DJANGO_EMAIL_BACKEND", "").strip() or _CONSOLE_EMAIL_BACKEND
+# The console backend prints the whole message to stdout: the recipient's address
+# and, for a password reset or an email verification, the one-time link. On a
+# deployed app stdout is the log stream (and its drain), so the console backend
+# is local-only: with DEBUG off it is replaced, whether it was the default or set
+# explicitly, by a backend that drops the message and logs only a count.
+if not DEBUG and EMAIL_BACKEND == _CONSOLE_EMAIL_BACKEND:
+    EMAIL_BACKEND = _DISCARD_EMAIL_BACKEND
 USING_ANYMAIL = EMAIL_BACKEND.startswith("anymail.backends.")
 
 # Application definition
@@ -519,7 +525,7 @@ EMAIL_VERIFICATION_REQUIRED = _get_env_bool(
 # Fail-fast validation for production real email
 if not DEBUG:
     SAFE_EMAIL_BACKENDS = {
-        "django.core.mail.backends.console.EmailBackend",
+        _DISCARD_EMAIL_BACKEND,  # what the console backend becomes with DEBUG off
         "django.core.mail.backends.locmem.EmailBackend",
         "django.core.mail.backends.filebased.EmailBackend",
     }
