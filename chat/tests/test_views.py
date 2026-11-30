@@ -364,7 +364,7 @@ class TurnActivityFoldTests(TestCase):
         final = self._msg("assistant", "Plain answer.")
         response, messages = self._messages()
         self.assertIsNone(next(m for m in messages if m.pk == final.pk).activity)
-        self.assertContains(response, 'class="text-sm text-body wmsg__answer markdown-content')
+        self.assertContains(response, 'class="wf-chat-text text-body wmsg__answer markdown-content')
         self.assertNotContains(response, 'data-server-thinking>')
 
     def test_narration_snippet_truncates(self):
