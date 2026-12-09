@@ -257,6 +257,21 @@ per-tool branches in the template. If a tool's completion label depends on its r
 on the class; return `None` to fall back to `end_label`. The result is the tool's JSON
 output parsed to a dict (`None` for non-JSON results, which then use `end_label`).
 
+## Reply-ready Signals
+
+When a turn ends while the user is away (`document.hidden || !document.hasFocus()`), the chat page
+badges the favicon (`static/img/brand/wilfred-mark-badge.svg`, all `rel="icon"` links, restored on
+focus/visibility) and plays a chime (`static/audio/reply-chime.wav`) if the user pref
+`reply_sound_enabled` (default on; Settings → Notifications) allows. The tab title is never changed.
+`static/js/turn-notify.js` holds the mechanism (no timers — background tabs throttle them);
+`notifyTurnEnd(kind, bubble)` in `templates/chat/chat.html` is called from every turn-end branch of
+`handleEvent` (`message_end`, `turn.finished`, `error`, `stream.degenerate`, `budget.exceeded`,
+`guardrail.blocked/suspended`, the streaming timeout) — **a new turn-end path must call it**; Stop,
+slash commands and waiting states must not. It fires once per bubble, and a `"done"` end is held
+back while sub-agents still run (the wake turn notifies at its own end). Only the open thread
+signals. The chime is synthesised by `tools/make_reply_chime.py` (our own work, no licence; other
+presets via `--preset`).
+
 ## Tool & Skill Audience
 
 Tools and skills carry an **`audience`** orthogonal to a tool's `section` (`chat`/`skills`)

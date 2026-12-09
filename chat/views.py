@@ -1048,6 +1048,8 @@ def chat_home(request):
             "draft_input": draft_input,
             "pending_attachments": pending_attachments,
             "allow_agent_attach_skills": prefs.allow_agent_attach_skills,
+            # Chime when a turn ends while the user is away (Notifications settings).
+            "reply_sound_enabled": prefs.reply_sound_enabled,
             "active_subagent_count": active_subagent_count,
             "waiting_subagent_count": waiting_subagent_count,
             "subagent_panel": subagent_panel,

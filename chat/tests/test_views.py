@@ -720,6 +720,116 @@ class ChatHomeModelChoicesTests(TestCase):
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
+class ReplyNotifyTests(TestCase):
+    """Reply-ready signals: the chat page loads the notifier with the user's chime
+    setting, and every turn-end branch (and only those) calls it."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="replynotify@example.com", password="testpass")
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.client.force_login(self.user)
+
+    @staticmethod
+    def _read(*parts):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        return Path(settings.BASE_DIR).joinpath(*parts).read_text(encoding="utf-8")
+
+    def test_page_loads_the_notifier_with_sound_on_by_default(self):
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "js/turn-notify.js")
+        self.assertContains(response, "audio/reply-chime.wav")
+        self.assertContains(response, "img/brand/wilfred-mark-badge.svg")
+        self.assertContains(response, "soundEnabled: true,")
+
+    def test_sound_off_reaches_the_page(self):
+        from accounts.services import update_user_preferences
+
+        update_user_preferences(self.user, lambda p: p.update({"reply_sound_enabled": False}))
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "soundEnabled: false,")
+        self.assertNotContains(response, "soundEnabled: true,")
+
+    def test_every_turn_end_branch_notifies(self):
+        import re
+
+        source = self._read("templates", "chat", "chat.html")
+
+        def branch(start):
+            """The handleEvent branch that opens with ``start``, up to the next one."""
+            begin = source.index(start)
+            following = re.search(r"\n    if \(et === ", source[begin + len(start):])
+            end = begin + len(start) + (following.start() if following else 2000)
+            return source[begin:end]
+
+        expected = {
+            'if (et === "message_end") {': '"done"',
+            'if (et === "turn.finished") {': '"done"',
+            'if (et === "error") {': '"attention"',
+            'if (et === "stream.degenerate") {': '"attention"',
+            'if (et === "budget.exceeded") {': '"attention"',
+            'if (et === "guardrail.blocked" || et === "guardrail.suspended") {': '"attention"',
+        }
+        for start, kind in expected.items():
+            self.assertIn("notifyTurnEnd(" + kind, branch(start), start)
+        timeout = re.search(r"function startStreamingTimeout\(\) \{.*", source).group(0)
+        self.assertIn('notifyTurnEnd("attention"', timeout)
+
+    def test_stop_commands_and_waiting_states_do_not_notify(self):
+        import re
+
+        source = self._read("templates", "chat", "chat.html")
+        for start in (
+            'if (et === "stream.cancelled") {',
+            'if (et === "command.result") {',
+            'if (et === "turn.queued") {',
+            'if (et === "turn.waiting_for_attachments") {',
+            'if (et === "guardrail.warning") {',
+        ):
+            begin = source.index(start)
+            following = re.search(r"\n    if \(et === ", source[begin + len(start):])
+            self.assertNotIn("notifyTurnEnd", source[begin:begin + len(start) + following.start()], start)
+        # One call per branch above plus the timeout, and the definition.
+        self.assertEqual(source.count("notifyTurnEnd("), 8)
+
+    def test_done_is_held_back_while_subagents_run_and_once_per_bubble(self):
+        source = self._read("templates", "chat", "chat.html")
+        helper = source[source.index("function notifyTurnEnd("):]
+        helper = helper[:helper.index("\n  }") + 4]
+        self.assertIn("bubble._notified", helper)
+        self.assertIn('kind === "done" && (subagentRuns.length || Object.keys(subagentPending).length)', helper)
+
+    def test_notifier_only_fires_when_away_and_never_touches_the_title(self):
+        script = self._read("static", "js", "turn-notify.js")
+        self.assertIn("document.hidden || !document.hasFocus()", script)
+        self.assertIn('"visibilitychange"', script)
+        self.assertIn('window.addEventListener("focus", clear)', script)
+        self.assertNotIn("document.title", script)
+        self.assertNotIn("setTimeout", script)
+        self.assertNotIn("document.title =", self._read("templates", "chat", "chat.html"))
+
+    def test_chime_is_a_short_small_mono_wav(self):
+        import wave
+        from pathlib import Path
+
+        from django.conf import settings
+
+        path = Path(settings.BASE_DIR) / "static" / "audio" / "reply-chime.wav"
+        self.assertLess(path.stat().st_size, 150_000)
+        with wave.open(str(path), "rb") as chime:
+            self.assertEqual(chime.getnchannels(), 1)
+            self.assertLess(chime.getnframes() / chime.getframerate(), 1.5)
+
+    def test_badged_icon_is_the_mark_plus_a_dot(self):
+        mark = self._read("static", "img", "brand", "wilfred-mark.svg")
+        badge = self._read("static", "img", "brand", "wilfred-mark-badge.svg")
+        self.assertEqual(badge.count("<circle"), mark.count("<circle") + 1)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
 class ChatTextSizeTests(TestCase):
     """The Accessibility text-size settings reach the chat page as CSS variables,
     and only the reading/writing text is sized by them."""
