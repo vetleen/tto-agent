@@ -1720,6 +1720,37 @@ class AllowAgentAttachSkillsTest(TestCase):
         self.assertTrue(prefs.allow_agent_attach_skills)
 
 
+class ReplySoundPreferenceTest(TestCase):
+    """The reply_sound_enabled user preference (chime when a turn ends)."""
+
+    def test_defaults_true(self):
+        user = _create_user()
+        self.assertTrue(get_preferences(user).reply_sound_enabled)
+
+    def test_user_can_disable(self):
+        user = _create_user()
+        settings = UserSettings.objects.get(user=user)
+        settings.preferences = {"reply_sound_enabled": False}
+        settings.save()
+        self.assertFalse(get_preferences(user).reply_sound_enabled)
+
+    def test_user_explicit_true(self):
+        user = _create_user()
+        settings = UserSettings.objects.get(user=user)
+        settings.preferences = {"reply_sound_enabled": True}
+        settings.save()
+        self.assertTrue(get_preferences(user).reply_sound_enabled)
+
+    def test_org_prefs_do_not_override(self):
+        """The pref is user-scope only — org prefs do not cascade."""
+        user = _create_user()
+        org = Organization.objects.create(
+            name="Org", preferences={"reply_sound_enabled": False},
+        )
+        Membership.objects.create(user=user, org=org, role=Membership.Role.MEMBER)
+        self.assertTrue(get_preferences(user).reply_sound_enabled)
+
+
 class SkillResourceAutoGrantsViewToolsTest(TestCase):
     """Every main/shared skill auto-grants skill_resource_view/load so the agent
     can read a skill's resources the moment it's attached — the author never adds

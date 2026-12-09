@@ -92,6 +92,8 @@ class ResolvedPreferences:
     # concrete value: "auto" (auto-detect, the system default) or a code like "no".
     transcription_language: str = "auto"
     allow_agent_attach_skills: bool = True
+    # Play the chime when a chat turn ends while the user is in another tab.
+    reply_sound_enabled: bool = True
     # Text size in percent (FONT_SCALE_LEVELS), user-only.
     chat_font_scale: int = DEFAULT_FONT_SCALE
     canvas_font_scale: int = DEFAULT_FONT_SCALE
@@ -389,6 +391,7 @@ def get_preferences(user) -> ResolvedPreferences:
     user_prefs = _get_user_preferences(user)
     user_theme = user_prefs.get("theme", "system")
     allow_agent_attach_skills = bool(user_prefs.get("allow_agent_attach_skills", True))
+    reply_sound_enabled = bool(user_prefs.get("reply_sound_enabled", True))
 
     # Resolve each model tier with cascade
     from llm.model_registry import get_models_for_slot
@@ -750,6 +753,7 @@ def get_preferences(user) -> ResolvedPreferences:
         live_transcription_mode=resolved_live_mode,
         transcription_language=resolved_language,
         allow_agent_attach_skills=allow_agent_attach_skills,
+        reply_sound_enabled=reply_sound_enabled,
         chat_font_scale=valid_font_scale(user_prefs.get("chat_font_scale")),
         canvas_font_scale=valid_font_scale(user_prefs.get("canvas_font_scale")),
         feature_models=feature_models,

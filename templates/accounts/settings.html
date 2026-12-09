@@ -1,6 +1,7 @@
 {% extends "_base.html" %}
 {% load humanize %}
 {% load branding %}
+{% load static %}
 
 {% block content %}
 <main class="mx-auto max-w-4xl px-6 py-16">
@@ -22,6 +23,7 @@
         <li><a href="#profile" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Profile</a></li>
         <li><a href="#appearance" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Appearance</a></li>
         <li><a href="#accessibility" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Accessibility</a></li>
+        <li><a href="#notifications" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Notifications</a></li>
         {% if allowed_transcription_models %}<li><a href="#transcription" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Transcription</a></li>{% endif %}
         <li><a href="#autonomy" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Autonomy</a></li>
         <li><a href="#account" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Account</a></li>
@@ -118,6 +120,30 @@
               </div>
             </div>
             {% endfor %}
+          </div>
+        </div>
+      </section>
+
+      <!-- Notifications -->
+      <section id="notifications" class="scroll-mt-24">
+        <div class="mb-3">
+          <h2 class="text-base font-semibold text-heading">Notifications</h2>
+          <p class="mt-0.5 text-sm text-body">When {{ assistant_name }} finishes a reply while you are in another tab or window, the tab's icon gets a dot until you come back.</p>
+        </div>
+        <div class="rounded-base border border-default bg-neutral-primary-soft overflow-hidden">
+          <div class="px-5 py-4 flex items-start justify-between gap-4">
+            <div class="flex-1">
+              <label class="block text-sm font-medium text-heading" for="reply-sound-enabled">
+                Play a sound when {{ assistant_name }} finishes
+              </label>
+              <p class="text-xs text-body mt-0.5">A short chime, only while you are away from the chat.
+                <button type="button" id="reply-sound-sample" data-src="{% static 'audio/reply-chime.wav' %}" class="font-medium text-fg-brand dark:text-heading hover:underline focus:outline-none focus:underline">Play sample</button>
+              </p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" id="reply-sound-enabled" class="sr-only peer" {% if reply_sound_enabled %}checked{% endif %}>
+              <div class="w-11 h-6 bg-neutral-quaternary-medium peer-focus:ring-2 peer-focus:ring-brand-medium rounded-full peer transition-colors peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:peer-checked:after:bg-on-brand after:shadow-sm after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-fg-success"></div>
+            </label>
           </div>
         </div>
       </section>
@@ -258,6 +284,35 @@
           attachSkillsToggle.checked = !enabled;
         }
       });
+    });
+  }
+
+  // Reply chime (Notifications): the toggle, and a sample of the sound.
+  var replySoundToggle = document.getElementById('reply-sound-enabled');
+  if (replySoundToggle) {
+    replySoundToggle.addEventListener('change', function() {
+      var enabled = this.checked;
+      fetch('{% url "accounts:preferences_reply_sound_update" %}', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: enabled }),
+        credentials: 'same-origin',
+      }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.error) { alert(data.error); replySoundToggle.checked = !enabled; }
+      }).catch(function() {
+        alert('Could not save the setting. Please try again.');
+        replySoundToggle.checked = !enabled;
+      });
+    });
+  }
+  var replySoundSample = document.getElementById('reply-sound-sample');
+  if (replySoundSample) {
+    var sampleAudio = null;
+    replySoundSample.addEventListener('click', function() {
+      if (!sampleAudio) sampleAudio = new Audio(replySoundSample.dataset.src);
+      sampleAudio.currentTime = 0;
+      var played = sampleAudio.play();
+      if (played && played.catch) played.catch(function() {});
     });
   }
 

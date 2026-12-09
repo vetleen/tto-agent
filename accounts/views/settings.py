@@ -149,6 +149,7 @@ def settings_page(request):
         "transcription_language_choices": TRANSCRIPTION_LANGUAGE_CHOICES,
         "resolved_transcription_language": prefs.transcription_language,
         "allow_agent_attach_skills": prefs.allow_agent_attach_skills,
+        "reply_sound_enabled": prefs.reply_sound_enabled,
         "font_scale_groups": [
             {
                 "key": "chat_font_scale",
@@ -241,6 +242,22 @@ def preferences_agent_attach_skills_update(request):
 
     def mutate(prefs):
         prefs["allow_agent_attach_skills"] = enabled
+
+    update_user_preferences(request.user, mutate)
+    return JsonResponse({"ok": True, "enabled": enabled})
+
+
+@login_required
+@require_POST
+def preferences_reply_sound_update(request):
+    """Toggle the chime played when a chat turn ends while the user is away."""
+    data, err = _parse_json_body(request)
+    if err:
+        return err
+    enabled = bool(data.get("enabled", True))
+
+    def mutate(prefs):
+        prefs["reply_sound_enabled"] = enabled
 
     update_user_preferences(request.user, mutate)
     return JsonResponse({"ok": True, "enabled": enabled})

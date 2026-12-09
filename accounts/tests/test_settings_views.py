@@ -1622,6 +1622,84 @@ class AgentAttachSkillsPreferenceViewTests(TestCase):
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
+class ReplySoundPreferenceViewTests(TestCase):
+    """Notifications: the chime played when a reply is ready."""
+
+    def setUp(self):
+        self.password = "test-pass-123"
+        self.user = User.objects.create_user(
+            email="replysound@example.com", password=self.password,
+        )
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.url = reverse("accounts:preferences_reply_sound_update")
+
+    def _post(self, payload):
+        body = payload if isinstance(payload, str) else json.dumps(payload)
+        return self.client.post(self.url, body, content_type="application/json")
+
+    def test_requires_login(self):
+        response = self._post({"enabled": False})
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn(
+            "reply_sound_enabled", UserSettings.objects.get(user=self.user).preferences or {},
+        )
+
+    def test_rejects_get(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_set_false_then_true(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self._post({"enabled": False})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["enabled"])
+        self.assertFalse(UserSettings.objects.get(user=self.user).preferences["reply_sound_enabled"])
+        response = self._post({"enabled": True})
+        self.assertTrue(response.json()["enabled"])
+        self.assertTrue(UserSettings.objects.get(user=self.user).preferences["reply_sound_enabled"])
+
+    def test_other_preferences_are_kept(self):
+        from accounts.services import update_user_preferences
+
+        update_user_preferences(self.user, lambda p: p.update({"theme": "dark", "chat_font_scale": 125}))
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"enabled": False})
+        prefs = UserSettings.objects.get(user=self.user).preferences
+        self.assertEqual(prefs["theme"], "dark")
+        self.assertEqual(prefs["chat_font_scale"], 125)
+
+    def test_invalid_json_returns_400(self):
+        self.client.login(email=self.user.email, password=self.password)
+        self.assertEqual(self._post("not-json").status_code, 400)
+
+    def test_missing_enabled_defaults_true(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self._post({})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["enabled"])
+
+    def test_saved_value_resolves_on_the_next_read(self):
+        from core.preferences import get_preferences
+
+        self.client.login(email=self.user.email, password=self.password)
+        self._post({"enabled": False})
+        self.assertFalse(get_preferences(User.objects.get(pk=self.user.pk)).reply_sound_enabled)
+
+    def test_settings_page_shows_the_section_and_the_toggle_state(self):
+        self.client.login(email=self.user.email, password=self.password)
+        response = self.client.get(reverse("accounts:settings"))
+        self.assertContains(response, 'id="notifications"')
+        self.assertContains(response, 'href="#notifications"')
+        self.assertContains(response, "audio/reply-chime.wav")
+        self.assertRegex(response.content.decode(), r'id="reply-sound-enabled"[^>]* checked>')
+        self._post({"enabled": False})
+        response = self.client.get(reverse("accounts:settings"))
+        self.assertContains(response, 'id="reply-sound-enabled"')
+        self.assertNotRegex(response.content.decode(), r'id="reply-sound-enabled"[^>]* checked>')
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
 class FontScalePreferenceViewTests(TestCase):
     """Accessibility: text size for chat and canvas."""
 
