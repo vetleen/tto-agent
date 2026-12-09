@@ -7,7 +7,7 @@
 <div class="max-w-4xl mx-auto px-4 py-10 relative" id="page-container">
   {# Drop overlay for drag-and-drop file upload #}
   <div id="drop-overlay" class="hidden absolute inset-0 z-50 bg-brand/10 border-2 border-dashed border-brand rounded-lg flex items-center justify-center pointer-events-none">
-    <span class="text-brand font-medium text-lg">Drop files to upload</span>
+    <span class="text-brand font-medium text-lg">Drop files or folders to upload</span>
   </div>
   {% if messages %}
   <ul class="mb-6 space-y-2">
@@ -53,7 +53,7 @@
     <label id="file-dropzone" class="block rounded-base border border-dashed border-default hover:border-brand-subtle bg-neutral-primary-soft px-4 py-6 text-center cursor-pointer transition-colors">
       <input type="file" id="file_input" class="hidden" accept="{{ upload_accept }}" multiple aria-describedby="file_input_help">
       <svg class="w-6 h-6 mx-auto mb-1.5 text-body" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/></svg>
-      <p class="text-sm text-body">Drop files here or <span class="text-fg-accent font-medium">browse</span></p>
+      <p class="text-sm text-body">Drop files or folders here or <span class="text-fg-accent font-medium">browse</span></p>
       <p class="text-xs text-body mt-1" id="file_input_help">Max {{ upload_max_size_mb }} MB per file, up to {{ upload_in_flight_cap }} files processing at a time.</p>
     </label>
     <div id="upload-progress" class="hidden mt-4">
@@ -744,10 +744,87 @@
       dragCounter = 0;
       dropOverlay.classList.add('hidden');
       if (uploading) return;
-      var files = e.dataTransfer.files;
-      if (!files.length) return;
-      uploadFiles(files);
+      // Entries must be taken synchronously: the DataTransfer is emptied once
+      // the handler returns.
+      var entries = entriesFromDrop(e.dataTransfer);
+      if (!entries) {
+        var files = e.dataTransfer.files;
+        if (files.length) uploadFiles(files);
+        return;
+      }
+      var droppedFolder = entries.some(function(en) { return en.isDirectory; });
+      uploading = true;  // block a second drop while the folders are being read
+      collectFiles(entries).then(function(files) {
+        uploading = false;
+        if (files.length) {
+          uploadFiles(files);
+        } else if (droppedFolder) {
+          errorList.innerHTML = '';
+          addError('That folder has no files to upload.');
+          progressDiv.classList.remove('hidden');
+        }
+      }, function() {
+        uploading = false;
+        errorList.innerHTML = '';
+        addError("Couldn't read the dropped folder. Try dropping the files themselves.");
+        progressDiv.classList.remove('hidden');
+      });
     });
+
+    // Dropped folders: data rooms are flat, so a folder is uploaded as the
+    // files inside it (all levels). Returns null when the browser has no
+    // entries API, and the caller falls back to dataTransfer.files.
+    function entriesFromDrop(dt) {
+      var items = dt.items;
+      if (!items || !items.length || typeof items[0].webkitGetAsEntry !== 'function') return null;
+      var entries = [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind !== 'file') continue;
+        var entry = items[i].webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+      return entries.length ? entries : null;
+    }
+
+    // OS and Office droppings that ride along in any folder — skipped silently
+    // rather than reported as unsupported files.
+    function isJunkFile(name) {
+      return name.charAt(0) === '.' || name.indexOf('~$') === 0 ||
+        /^(thumbs\.db|desktop\.ini)$/i.test(name);
+    }
+
+    function readAllEntries(reader) {
+      // readEntries returns results in batches (100 in Chrome) until empty.
+      return new Promise(function(resolve, reject) {
+        var all = [];
+        (function next() {
+          reader.readEntries(function(batch) {
+            if (!batch.length) return resolve(all);
+            all = all.concat(Array.prototype.slice.call(batch));
+            next();
+          }, reject);
+        })();
+      });
+    }
+
+    async function collectFiles(entries) {
+      var files = [];
+      var queue = entries.map(function(en) { return { entry: en, nested: false }; });
+      // Stop walking a little past the per-drop limit: validateFiles reports the
+      // overflow, and a huge tree is not worth enumerating.
+      while (queue.length && files.length <= MAX_FILES) {
+        var item = queue.shift();
+        if (item.entry.isDirectory) {
+          var children = await readAllEntries(item.entry.createReader());
+          children.sort(function(a, b) { return a.name.localeCompare(b.name); });
+          for (var i = 0; i < children.length; i++) queue.push({ entry: children[i], nested: true });
+        } else if (item.entry.isFile) {
+          if (item.nested && isJunkFile(item.entry.name)) continue;
+          files.push(await new Promise(function(resolve, reject) { item.entry.file(resolve, reject); }));
+        }
+      }
+      return files;
+    }
   })();
   </script>
 </div>
