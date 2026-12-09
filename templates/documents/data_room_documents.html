@@ -435,6 +435,7 @@
   <script src="{% static 'js/why-quarantined-modal.js' %}"></script>
   <script src="{% static 'js/view-document-modal.js' %}"></script>
   <script src="{% static 'js/document-list.js' %}"></script>
+  <script src="{% static 'js/dropped-files.js' %}"></script>
   <script src="{% static 'js/data-room-description.js' %}?v=20260611"></script>
   <script nonce="{{ request.csp_nonce }}">
   (function() {
@@ -744,21 +745,21 @@
       dragCounter = 0;
       dropOverlay.classList.add('hidden');
       if (uploading) return;
-      // Entries must be taken synchronously: the DataTransfer is emptied once
-      // the handler returns.
-      var entries = entriesFromDrop(e.dataTransfer);
-      if (!entries) {
+      // Data rooms are flat, so a dropped folder is uploaded as the files inside
+      // it (static/js/dropped-files.js). The walk stops just past the per-drop
+      // limit; validateFiles reports the overflow.
+      var pending = window.collectDroppedFiles ? window.collectDroppedFiles(e.dataTransfer, MAX_FILES) : null;
+      if (!pending) {
         var files = e.dataTransfer.files;
         if (files.length) uploadFiles(files);
         return;
       }
-      var droppedFolder = entries.some(function(en) { return en.isDirectory; });
       uploading = true;  // block a second drop while the folders are being read
-      collectFiles(entries).then(function(files) {
+      pending.then(function(res) {
         uploading = false;
-        if (files.length) {
-          uploadFiles(files);
-        } else if (droppedFolder) {
+        if (res.files.length) {
+          uploadFiles(res.files);
+        } else if (res.hadFolder) {
           errorList.innerHTML = '';
           addError('That folder has no files to upload.');
           progressDiv.classList.remove('hidden');
@@ -770,61 +771,6 @@
         progressDiv.classList.remove('hidden');
       });
     });
-
-    // Dropped folders: data rooms are flat, so a folder is uploaded as the
-    // files inside it (all levels). Returns null when the browser has no
-    // entries API, and the caller falls back to dataTransfer.files.
-    function entriesFromDrop(dt) {
-      var items = dt.items;
-      if (!items || !items.length || typeof items[0].webkitGetAsEntry !== 'function') return null;
-      var entries = [];
-      for (var i = 0; i < items.length; i++) {
-        if (items[i].kind !== 'file') continue;
-        var entry = items[i].webkitGetAsEntry();
-        if (entry) entries.push(entry);
-      }
-      return entries.length ? entries : null;
-    }
-
-    // OS and Office droppings that ride along in any folder — skipped silently
-    // rather than reported as unsupported files.
-    function isJunkFile(name) {
-      return name.charAt(0) === '.' || name.indexOf('~$') === 0 ||
-        /^(thumbs\.db|desktop\.ini)$/i.test(name);
-    }
-
-    function readAllEntries(reader) {
-      // readEntries returns results in batches (100 in Chrome) until empty.
-      return new Promise(function(resolve, reject) {
-        var all = [];
-        (function next() {
-          reader.readEntries(function(batch) {
-            if (!batch.length) return resolve(all);
-            all = all.concat(Array.prototype.slice.call(batch));
-            next();
-          }, reject);
-        })();
-      });
-    }
-
-    async function collectFiles(entries) {
-      var files = [];
-      var queue = entries.map(function(en) { return { entry: en, nested: false }; });
-      // Stop walking a little past the per-drop limit: validateFiles reports the
-      // overflow, and a huge tree is not worth enumerating.
-      while (queue.length && files.length <= MAX_FILES) {
-        var item = queue.shift();
-        if (item.entry.isDirectory) {
-          var children = await readAllEntries(item.entry.createReader());
-          children.sort(function(a, b) { return a.name.localeCompare(b.name); });
-          for (var i = 0; i < children.length; i++) queue.push({ entry: children[i], nested: true });
-        } else if (item.entry.isFile) {
-          if (item.nested && isJunkFile(item.entry.name)) continue;
-          files.push(await new Promise(function(resolve, reject) { item.entry.file(resolve, reject); }));
-        }
-      }
-      return files;
-    }
   })();
   </script>
 </div>

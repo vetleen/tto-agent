@@ -493,7 +493,27 @@
       if (!isFileDrag(e)) return;
       e.preventDefault();
       hideOverlay();
-      if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+      // Resources are flat, so a dropped folder becomes the files inside it
+      // (static/js/dropped-files.js). The walk stops just past the resource
+      // cap; uploadFiles then reports the overflow.
+      var pending = window.collectDroppedFiles ? window.collectDroppedFiles(e.dataTransfer, cap) : null;
+      if (!pending) {
+        if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+        return;
+      }
+      // Same lock uploadFiles takes: no second drop while the folder is read.
+      dropzone.classList.add("opacity-60", "pointer-events-none");
+      pending.then(
+        function (res) {
+          dropzone.classList.remove("opacity-60", "pointer-events-none");
+          if (res.files.length) uploadFiles(res.files);
+          else if (res.hadFolder) alert("That folder has no files to upload.");
+        },
+        function () {
+          dropzone.classList.remove("opacity-60", "pointer-events-none");
+          alert("Couldn't read the dropped folder. Try dropping the files themselves.");
+        }
+      );
     });
   }
 
