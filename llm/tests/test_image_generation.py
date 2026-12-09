@@ -67,6 +67,22 @@ class RegistryTests(TestCase):
         self.assertIsNotNone(info)
         self.assertEqual(info.api_model, "gemini-3.1-flash-lite-image")
 
+    def test_nano_banana_3(self):
+        info = get_image_generation_model_info("gemini/gemini-nano-banana-3")
+        self.assertIsNotNone(info)
+        self.assertEqual(info.provider, "google_genai")
+        self.assertEqual(info.api_model, "gemini-nano-banana-3")
+        self.assertEqual(info.display_name, "Nano Banana 3")
+        self.assertTrue(info.supports_editing)
+        self.assertEqual(info.max_input_images, 14)
+        self.assertEqual(len(info.supported_aspect_ratios), 14)
+        self.assertEqual(
+            calculate_image_generation_cost("gemini/gemini-nano-banana-3"), Decimal("0.045")
+        )
+        # A new line beside the 3.1 models, not a successor that retires one.
+        self.assertNotIn("gemini/gemini-nano-banana-3", IMAGE_MODEL_REPLACEMENTS.values())
+        self.assertIn("gemini/gemini-3.1-flash-image", get_image_generation_models())
+
 
 class ReplacementTests(SimpleTestCase):
     def test_replacement_targets_are_registered(self):

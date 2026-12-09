@@ -38,8 +38,8 @@ from decimal import Decimal
 from typing import Optional
 
 
-# Gemini 3.1 image models. Vertex also lists 9:21 for 3.1 Flash Image, but the
-# Developer API doesn't, so it's left out to keep one set for both models.
+# Gemini 3.1 image models and Nano Banana 3. Vertex also lists 9:21 for 3.1
+# Flash Image, but the Developer API doesn't, so it's left out to keep one set.
 _GEMINI_31_ASPECT_RATIOS = (
     "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
     "1:4", "4:1", "1:8", "8:1",
@@ -96,6 +96,27 @@ _IMAGE_GENERATION_MODELS: dict[str, ImageGenModelInfo] = {
         supports_editing=True,
         max_input_images=14,
         output_format="png",
+        supported_aspect_ratios=_GEMINI_31_ASPECT_RATIOS,
+    ),
+    # Nano Banana 3 (2026-12-08) — GA, paid tier only; Google's pick for new
+    # projects. Listed beside the 3.1 models: Google names it the newest, not a
+    # replacement, and the 3.1 IDs have no shutdown date. 1K default: 1,120
+    # image tokens at $30 / 1M = $0.0336. Unlike the 3.1 models it thinks at
+    # "medium" by default (435-1,040 thinking tokens per image measured
+    # 2026-12-09, billed at $7.50 / 1M = up to ~$0.008), so the flat price is
+    # rounded up further. Returns JPEG. Also offers 2K/4K/8K, transparent
+    # backgrounds, upscaling and layered SVG, none of which we request.
+    # Verified live on Vertex (global) 2026-12-09 with the default ratio and
+    # 16:9, 21:9, 2:3, 3:2, 3:4, 1:8; the other six hit launch-week 429s
+    # (RESOURCE_EXHAUSTED after one or two images in a row) and are untested.
+    "gemini/gemini-nano-banana-3": ImageGenModelInfo(
+        display_name="Nano Banana 3",
+        provider="google_genai",
+        api_model="gemini-nano-banana-3",
+        price_per_image=Decimal("0.045"),
+        supports_editing=True,
+        max_input_images=14,
+        output_format="jpeg",
         supported_aspect_ratios=_GEMINI_31_ASPECT_RATIOS,
     ),
 }
