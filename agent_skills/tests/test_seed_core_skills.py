@@ -79,6 +79,23 @@ class SeedCoreSkillsTest(TestCase):
         self.assertEqual(skill.tool_names, [])
         self.assertEqual(skill.requires, ["canvas_tools", "skill_management_tools"])
 
+    def test_humanizer_seeded(self):
+        """A tool-less main playbook: the whole pattern catalogue is inline and
+        the rewrite is delivered in the canvas."""
+        from agent_skills.models import MAX_INSTRUCTIONS_CHARS
+
+        skill = self._get("humanizer")
+        self.assertIsNotNone(skill)
+        self.assertEqual(skill.audience, "main")
+        self.assertEqual(skill.kind, AgentSkill.Kind.PLAYBOOK)
+        self.assertEqual(skill.tool_names, [])
+        self.assertEqual(skill.preferred_model_category, "writing")
+        self.assertLess(len(skill.instructions), MAX_INSTRUCTIONS_CHARS)
+        self.assertTrue(skill.instructions.startswith("# Humanizer"))
+        for heading in ("### 1. Not X but Y", "### 26. Re-explaining what the reader knows",
+                        "**Canvas (default).**"):
+            self.assertIn(heading, skill.instructions)
+
 
 class SeedGraphTests(TestCase):
     """Seed-level invariants of the toolkit / ``requires`` model: toolkits are
@@ -130,7 +147,7 @@ class SeedGraphTests(TestCase):
 
     def test_canvas_drafting_seeds_require_canvas_tools(self):
         for slug in ("skill-creator", "web-deep-researcher-2", "web-deep-researcher",
-                     "meeting-summarizer"):
+                     "meeting-summarizer", "humanizer"):
             row = AgentSkill.objects.get(slug=slug, level="system")
             self.assertIn("canvas_tools", row.requires, slug)
         for slug in ("researcher", "web-researcher", "patent-searcher"):
