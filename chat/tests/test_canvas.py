@@ -1827,6 +1827,75 @@ class ConsumerMultiCanvasTests(TransactionTestCase):
         await database_sync_to_async(check_active)()
         await comm.disconnect()
 
+    async def test_canvas_create_adds_blank_focused_canvas(self):
+        from channels.db import database_sync_to_async
+
+        thread = await database_sync_to_async(ChatThread.objects.create)(created_by=self.user)
+
+        def setup():
+            c1 = ChatCanvas.objects.create(thread=thread, title="Untitled document", content="one")
+            thread.active_canvas = c1
+            thread.save(update_fields=["active_canvas"])
+        await database_sync_to_async(setup)()
+
+        comm = await self._communicator()
+        await comm.send_json_to({"type": "chat.canvas_create", "thread_id": str(thread.id)})
+        msg = await comm.receive_json_from()
+        self.assertEqual(msg["event_type"], "canvases.loaded")
+        self.assertEqual(
+            [c["title"] for c in msg["canvases"]],
+            ["Untitled document", "Untitled document (2)"],
+        )
+        self.assertEqual(msg["active_canvas"]["title"], "Untitled document (2)")
+        self.assertEqual(msg["active_canvas"]["content"], "")
+        self.assertFalse(msg["active_canvas"]["pending_ai_review"])
+
+        def check():
+            thread.refresh_from_db()
+            new = ChatCanvas.objects.get(thread=thread, title="Untitled document (2)")
+            self.assertEqual(thread.active_canvas_id, new.pk)
+            self.assertIsNotNone(new.accepted_checkpoint_id)
+            self.assertEqual(ChatCanvas.objects.get(thread=thread, title="Untitled document").content, "one")
+        await database_sync_to_async(check)()
+        await comm.disconnect()
+
+    async def test_canvas_create_refused_at_cap(self):
+        from channels.db import database_sync_to_async
+
+        from chat.services import MAX_CANVASES_PER_THREAD
+
+        thread = await database_sync_to_async(ChatThread.objects.create)(created_by=self.user)
+
+        def setup():
+            for i in range(MAX_CANVASES_PER_THREAD):
+                ChatCanvas.objects.create(thread=thread, title=f"Doc {i}", content="")
+        await database_sync_to_async(setup)()
+
+        comm = await self._communicator()
+        await comm.send_json_to({"type": "chat.canvas_create", "thread_id": str(thread.id)})
+        msg = await comm.receive_json_from()
+        self.assertEqual(msg["event_type"], "canvas.create_failed")
+        self.assertIn(str(MAX_CANVASES_PER_THREAD), msg["message"])
+        count = await database_sync_to_async(ChatCanvas.objects.filter(thread=thread).count)()
+        self.assertEqual(count, MAX_CANVASES_PER_THREAD)
+        await comm.disconnect()
+
+    async def test_canvas_create_ignores_another_users_thread(self):
+        from channels.db import database_sync_to_async
+        from django.contrib.auth import get_user_model
+
+        other = await database_sync_to_async(get_user_model().objects.create_user)(
+            email="canvas-create-other@example.com", password="x-Pass12345",
+        )
+        thread = await database_sync_to_async(ChatThread.objects.create)(created_by=other)
+
+        comm = await self._communicator()
+        await comm.send_json_to({"type": "chat.canvas_create", "thread_id": str(thread.id)})
+        self.assertTrue(await comm.receive_nothing(timeout=0.5))
+        count = await database_sync_to_async(ChatCanvas.objects.filter(thread=thread).count)()
+        self.assertEqual(count, 0)
+        await comm.disconnect()
+
     async def test_canvas_save_targets_specific_canvas(self):
         from channels.db import database_sync_to_async
 

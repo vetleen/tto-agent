@@ -713,7 +713,7 @@
       </button>
     </div>
   </div>
-  {# Canvas tab bar (shown when 2+ canvases) #}
+  {# Canvas tab bar (shown once the thread has a saved canvas; ends with the "+" new-canvas button) #}
   <div id="canvas-tabs" class="hidden items-center gap-0.5 px-2 py-1 border-b border-default bg-neutral-primary-soft overflow-x-auto shrink-0">
     {# Tabs populated by JS #}
   </div>
@@ -3822,6 +3822,13 @@
     }
     if (et === "tasks.updated" || et === "tasks.loaded") { renderTaskPlan(data.tasks || []); return; }
     if (et === "canvases.loaded") {
+      var canvasJustCreated = canvasCreatePending;
+      if (canvasCreatePending) {
+        // Anything typed while the "+" round trip was in flight belongs to the
+        // canvas that is still active here; save it before the state is rebuilt.
+        canvasCreatePending = false;
+        saveCanvasNow();
+      }
       canvasStates = {};
       (data.canvases || []).forEach(function(c) {
         canvasStates[c.id] = { title: c.title, content: "", acceptedContent: null, pendingUpdate: null, aiUpdatePending: false };
@@ -3840,9 +3847,15 @@
         canvasEnableMergeIfNeeded();
       }
       renderCanvasTabs();
+      if (canvasJustCreated) {
+        // The "+" button was just re-rendered away; put the caret in the new canvas.
+        var newCanvasEditable = canvasPanel.querySelector(".cm-content");
+        if (newCanvasEditable) newCanvasEditable.focus();
+      }
       return;
     }
     if (et === "canvas.updated") { applyCanvasUpdated(data); return; }
+    if (et === "canvas.create_failed") { canvasCreatePending = false; alert(data.message || "Could not create a canvas."); return; }
     if (et === "canvas.loaded") {
       if (data.canvas_id) {
         activeCanvasId = data.canvas_id;
@@ -5000,6 +5013,7 @@
   var canvasStates = {};     // { canvasId: { title, content, acceptedContent, pendingUpdate } }
   var activeCanvasId = null;
   var canvasTabsEl = document.getElementById("canvas-tabs");
+  var canvasCreatePending = false;
 
   // Canvas action-button feedback: spinner -> check/X -> original icon.
   // Buttons opt in by including child SVGs with classes canvas-btn-icon,
@@ -5119,7 +5133,8 @@
   function renderCanvasTabs() {
     if (!canvasTabsEl) return;
     var keys = Object.keys(canvasStates);
-    if (keys.length <= 1) {
+    // Shown from the first saved canvas on, so the "+" is always reachable.
+    if (keys.length < 1 || !activeThreadId) {
       canvasTabsEl.classList.add("hidden");
       canvasTabsEl.classList.remove("flex");
       return;
@@ -5127,6 +5142,7 @@
     canvasTabsEl.classList.remove("hidden");
     canvasTabsEl.classList.add("flex");
     canvasTabsEl.innerHTML = "";
+    var activeTabBtn = null;
     keys.forEach(function(cid) {
       var s = canvasStates[cid];
       var btn = document.createElement("button");
@@ -5134,13 +5150,36 @@
       if (displayTitle.length > 25) displayTitle = displayTitle.slice(0, 22) + "...";
       btn.textContent = displayTitle;
       btn.title = s.title || "Untitled";
-      btn.className = "px-3 py-1 text-xs rounded-t-md whitespace-nowrap transition-colors " +
+      if (cid === activeCanvasId) activeTabBtn = btn;
+      btn.className = "px-3 py-1 text-xs rounded-t-md whitespace-nowrap shrink-0 scroll-mr-10 transition-colors " +
         (cid === activeCanvasId
           ? "bg-neutral-secondary-soft text-heading font-semibold border border-b-0 border-default -mb-px"
           : "text-body hover:text-heading hover:bg-neutral-tertiary");
       btn.addEventListener("click", function() { switchCanvas(cid); });
       canvasTabsEl.appendChild(btn);
     });
+    var addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.textContent = "+";
+    addBtn.title = "New canvas";
+    addBtn.setAttribute("aria-label", "New canvas");
+    addBtn.className = "sticky right-0 z-10 ml-1 shrink-0 px-2.5 py-1 text-sm leading-none rounded-md " +
+      "bg-neutral-primary-soft text-body hover:text-heading hover:bg-neutral-tertiary transition-colors";
+    addBtn.addEventListener("click", createCanvas);
+    canvasTabsEl.appendChild(addBtn);
+    // Keep the open tab in view (clear of the pinned "+") when the strip scrolls.
+    if (activeTabBtn) activeTabBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function createCanvas() {
+    if (!activeThreadId || !ws || ws.readyState !== WebSocket.OPEN) return;
+    // Same hand-off as switchCanvas: persist the current canvas before the
+    // server's canvases.loaded reply rebuilds the tab state.
+    canvasDisableMerge();
+    saveCanvasNow();
+    storeActiveCanvasState();
+    canvasCreatePending = true;
+    ws.send(JSON.stringify({ type: "chat.canvas_create", thread_id: activeThreadId }));
   }
 
   function storeActiveCanvasState() {

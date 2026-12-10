@@ -1362,6 +1362,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self._handle_canvas_delete(data)
         elif msg_type == "chat.canvas_restore":
             await self._handle_canvas_restore(data)
+        elif msg_type == "chat.canvas_create":
+            await self._handle_canvas_create(data)
         elif msg_type == "chat.slides_open":
             await self._handle_slides_open(data)
         elif msg_type == "chat.slides_switch":
@@ -2128,6 +2130,34 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "canvas_title": title,
             "actor": actor,
         })
+
+    async def _handle_canvas_create(self, data):
+        """Add a blank canvas to a thread (the user's "+" tab) and open it."""
+        from chat.services import MAX_CANVASES_PER_THREAD
+
+        thread_id = data.get("thread_id") or getattr(self, "_active_thread_id", None)
+        if not thread_id:
+            return
+        outcome = await self._create_blank_canvas(thread_id)
+        if outcome is None:
+            return
+        if outcome == "cap":
+            await self.send(text_data=json.dumps({
+                "event_type": "canvas.create_failed",
+                "message": (
+                    f"This chat already has the maximum of {MAX_CANVASES_PER_THREAD} "
+                    "canvases. Delete one first."
+                ),
+            }))
+            return
+        canvases_data = await self._load_all_canvases(thread_id)
+        if not canvases_data:
+            return
+        await self.send(text_data=json.dumps({
+            "event_type": "canvases.loaded",
+            "canvases": canvases_data["tabs"],
+            "active_canvas": canvases_data["active"],
+        }))
 
     async def _handle_canvas_restore(self, data):
         """Restore a soft-deleted canvas (Undo) and resolve its pill."""
@@ -4905,6 +4935,45 @@ class ChatConsumer(AsyncWebsocketConsumer):
         except (ChatCanvas.DoesNotExist, ValueError, TypeError):
             return None
         return soft_delete_canvas(thread_id, canvas)
+
+    @database_sync_to_async
+    def _create_blank_canvas(self, thread_id):
+        """Create a blank, focused canvas in a thread the user owns.
+
+        Returns ``"created"``, ``"cap"`` when the thread is at
+        ``MAX_CANVASES_PER_THREAD``, or ``None`` when the thread isn't found or
+        isn't owned. Runs under the thread's row lock so two clicks can't both
+        pass the cap check or pick the same deduped title.
+        """
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        from chat.models import ChatCanvas, ChatThread
+        from chat.services import (
+            MAX_CANVASES_PER_THREAD,
+            create_canvas_checkpoint,
+            dedupe_canvas_title,
+            focus_canvas,
+        )
+
+        with transaction.atomic():
+            try:
+                ChatThread.objects.select_for_update().get(
+                    pk=thread_id, created_by=self.user,
+                )
+            except (ChatThread.DoesNotExist, ValueError, TypeError, ValidationError):
+                return None
+            live = ChatCanvas.objects.filter(thread_id=thread_id, deleted_at__isnull=True)
+            if live.count() >= MAX_CANVASES_PER_THREAD:
+                return "cap"
+            title = dedupe_canvas_title(thread_id, "Untitled document")
+            canvas = ChatCanvas.objects.create(thread_id=thread_id, title=title, content="")
+            # Accepted baseline, so the agent's first edit diffs against the blank canvas.
+            cp = create_canvas_checkpoint(canvas, source="original", description="New canvas")
+            canvas.accepted_checkpoint = cp
+            canvas.save(update_fields=["accepted_checkpoint"])
+            focus_canvas(thread_id, canvas)
+        return "created"
 
     @database_sync_to_async
     def _restore_canvas(self, thread_id, canvas_id):
