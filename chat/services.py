@@ -133,7 +133,7 @@ def large_replacement_hint(
     )
 
 
-MAX_CANVASES_PER_THREAD = 10
+MAX_CANVASES_PER_THREAD = 20
 EMAIL_BLOCK_RE = re.compile(r"```email\s*\n(.*?)```", re.DOTALL)
 
 # ATX heading (up to 3 leading spaces, 1-6 hashes, then a space or end-of-line).
