@@ -26,6 +26,7 @@
         <li><a href="#notifications" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Notifications</a></li>
         {% if allowed_transcription_models %}<li><a href="#transcription" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Transcription</a></li>{% endif %}
         <li><a href="#autonomy" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Autonomy</a></li>
+        <li><a href="#document-styles" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Document styles</a></li>
         <li><a href="#account" class="settings-nav block rounded-md border-l-2 border-transparent px-3 py-1.5 text-body hover:text-heading hover:bg-neutral-secondary-soft transition-colors">Account</a></li>
       </ul>
     </nav>
@@ -199,6 +200,9 @@
         </div>
       </section>
 
+      <!-- Document styles (personal overrides of the org's export styles) -->
+      {% include "accounts/_doc_styles_section.html" %}
+
       <!-- Account -->
       <section id="account" class="scroll-mt-24">
         <div class="mb-3">
@@ -218,6 +222,10 @@
     </div>
   </div>
 </main>
+
+{% include "accounts/_doc_styles_modals.html" %}
+{{ ds.config|json_script:"doc-styles-config" }}
+<script src="{% static 'js/doc-styles-editor.js' %}"></script>
 
 <script nonce="{{ request.csp_nonce }}">
 (function() {

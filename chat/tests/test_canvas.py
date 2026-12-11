@@ -534,6 +534,28 @@ class CanvasExportViewTests(TestCase):
         self.assertEqual(doc.styles["Normal"].font.name, "Georgia")
         self.assertEqual(doc.styles["Normal"].font.size.pt, 13)
 
+    def test_export_applies_user_style_overrides(self):
+        """A member's own overrides win per field; untouched fields stay the org's."""
+        from accounts.models import Membership, Organization, UserSettings
+
+        org = Organization.objects.create(name="StyleCo", slug="styleco")
+        org.preferences = {"styles": {"body_font": "Georgia", "body_size": 13}}
+        org.save(update_fields=["preferences"])
+        Membership.objects.create(user=self.user, org=org, role=Membership.Role.MEMBER)
+        settings_row = UserSettings.objects.get(user=self.user)
+        settings_row.preferences = {"styles": {"body_size": 15}}
+        settings_row.save(update_fields=["preferences"])
+
+        url = f"/chat/threads/{self.thread.id}/canvas/export/"
+        response = self._export(url)
+        self.assertEqual(response.status_code, 200)
+
+        from docx import Document as DocxDocument
+
+        doc = DocxDocument(io.BytesIO(response.getvalue()))
+        self.assertEqual(doc.styles["Normal"].font.name, "Georgia")
+        self.assertEqual(doc.styles["Normal"].font.size.pt, 15)
+
     def test_export_keeps_single_spacer_after_tables(self):
         """html2docx emits a clump of blank paragraphs after tables; we keep
         exactly one spacer (for spacing + to avoid table merges)."""

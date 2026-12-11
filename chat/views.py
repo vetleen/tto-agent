@@ -1420,19 +1420,20 @@ def _export_busy_response():
     return JsonResponse({"error": "Export is busy — try again in a moment."}, status=503)
 
 
-def _resolve_pdf_css(html_content, org):
-    """Fonts, org styles and logo for a PDF export → ``(css, warnings)``.
+def _resolve_pdf_css(html_content, org, user=None):
+    """Fonts, effective styles (org + the user's overrides) and logo for a PDF
+    export → ``(css, warnings)``.
 
     Touches the DB/storage (font files, logo blob), so it runs on the request
     thread; ``warnings`` lists fonts that fell back / were visually substituted
     (for the X-Font-Fallbacks header).
     """
     from core.fonts import resolve_fonts
-    from core.styles import build_pdf_css, get_org_styles, resolve_org_logo
+    from core.styles import build_pdf_css, get_effective_styles, resolve_export_logo
 
-    styles = get_org_styles(org)
-    resolutions = resolve_fonts(styles, org)
-    logo = resolve_org_logo(styles, org)
+    styles = get_effective_styles(org, user)
+    resolutions = resolve_fonts(styles, org, user=user)
+    logo = resolve_export_logo(styles, org, user)
     # Embed an emoji fallback only when the content has symbol/emoji characters
     # (>= U+2190 skips ordinary smart quotes/dashes), so ✅/❌ render instead of a
     # .notdef box without bloating every PDF with the emoji font.
@@ -1464,11 +1465,11 @@ def _build_pptx_in_slot(build_kwargs):
         return build_deck_pptx(**build_kwargs)
 
 
-def _render_canvas_pdf_bytes(html_content, title, org):
+def _render_canvas_pdf_bytes(html_content, title, org, user=None):
     """Resolve fonts/styles and render the canvas HTML to PDF in one sync call →
     ``(pdf_bytes, warnings)``. The export view uses the two halves separately so
     the render can leave the request thread."""
-    css, warnings = _resolve_pdf_css(html_content, org)
+    css, warnings = _resolve_pdf_css(html_content, org, user)
     return _render_pdf_in_slot(html_content, title, css), warnings
 
 
@@ -1537,8 +1538,8 @@ def _render_canvas_docx_bytes(html_content, title, image_pcts, doc_styles, logo)
             shape.height = int(shape.height * ratio)
             shape.width = target
 
-        # Apply the org's configured document styles (fonts/colours), resolved by
-        # the caller on the request thread (the logo is a storage read).
+        # Apply the effective document styles (org + the user's overrides),
+        # resolved by the caller on the request thread (the logo is a storage read).
         from core.styles import apply_doc_styles
 
         apply_doc_styles(doc, doc_styles, logo)
@@ -1592,7 +1593,7 @@ async def canvas_export(request, thread_id, canvas_id=None):
     # --- PDF branch (HTML → WeasyPrint) ---
     if fmt == "pdf":
         try:
-            css, font_warnings = await sync_to_async(_resolve_pdf_css)(html_content, org)
+            css, font_warnings = await sync_to_async(_resolve_pdf_css)(html_content, org, request.user)
             pdf_bytes = await sync_to_async(_render_pdf_in_slot, thread_sensitive=False)(
                 html_content, canvas.title, css,
             )
@@ -1612,10 +1613,10 @@ async def canvas_export(request, thread_id, canvas_id=None):
         return resp
 
     # --- DOCX branch (HTML → html2docx) ---
-    from core.styles import get_org_styles, resolve_org_logo
+    from core.styles import get_effective_styles, resolve_export_logo
 
-    doc_styles = get_org_styles(org)
-    logo = await sync_to_async(resolve_org_logo)(doc_styles, org)  # storage read
+    doc_styles = await sync_to_async(get_effective_styles)(org, request.user)  # user prefs read
+    logo = await sync_to_async(resolve_export_logo)(doc_styles, org, request.user)  # storage read
     try:
         docx_bytes = await sync_to_async(_render_canvas_docx_bytes, thread_sensitive=False)(
             html_content, canvas.title, image_pcts, doc_styles, logo,

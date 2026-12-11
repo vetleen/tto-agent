@@ -141,7 +141,10 @@ def settings_page(request):
     org_default_language = org_prefs.get("transcription_language") or DEFAULT_TRANSCRIPTION_LANGUAGE
     org_default_language_label = language_label(org_default_language)
 
+    from accounts.models import get_user_org
+
     return render(request, "accounts/settings.html", {
+        "ds": _doc_styles_context("user", get_user_org(request.user), request.user),
         "resolved": prefs,
         "allowed_transcription_models": prefs.allowed_transcription_models,
         "user_transcription_language": user_transcription_language or "",
@@ -605,9 +608,7 @@ def org_settings_page(request):
     }
 
     from core.fonts import org_font_families
-    from core.styles import FONT_CHOICES, get_org_styles
 
-    org_styles = get_org_styles(org)
     org_fonts = org_font_families(org)
 
     from chat.slides.theme import (
@@ -625,8 +626,7 @@ def org_settings_page(request):
 
     return render(request, "accounts/org_settings.html", {
         "org": org,
-        "styles": org_styles,
-        "styles_json": json.dumps(org_styles),
+        "ds": _doc_styles_context("org", org),
         "slide_theme_presets": preset_swatches(),
         "slide_style": org_slide_style,
         "slide_style_json": json.dumps(org_slide_style),
@@ -636,7 +636,6 @@ def org_settings_page(request):
         "slide_font_fields": SLIDE_FONT_FIELD_META,
         "slide_size_fields": SLIDE_SIZE_FIELD_META,
         "slide_table_fields": SLIDE_TABLE_FIELD_META,
-        "font_choices": FONT_CHOICES,
         "org_fonts": org_fonts,
         "org_fonts_json": json.dumps(org_fonts),
         "slide_editor_fonts_json": json.dumps(org_fonts),
@@ -912,6 +911,274 @@ def org_logo_delete(request):
         org.logo.delete(save=False)
         org.save(update_fields=["logo"])
     return JsonResponse({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# Personal document styles (Settings → Document styles). A member overrides any
+# org style field for their own exports; only the fields that differ from the
+# org's are stored (UserSettings.preferences["styles"]), so the rest keep
+# following the org. A personal logo and personal fonts work like the org's.
+# ---------------------------------------------------------------------------
+# Field → label for the personal "Customized: …" status line.
+_STYLE_FIELD_LABELS = {
+    "body_font": "Body font", "body_size": "Body font",
+    "heading_font": "Heading font", "heading_color": "Heading colour",
+    "body_color": "Body text colour",
+    "accent_color": "Tables", "table_border_style": "Tables",
+    "table_border_color": "Tables", "table_banded": "Tables",
+    "header_text": "Header", "header_font": "Header", "header_size": "Header",
+    "header_color": "Header", "header_bold": "Header", "header_italic": "Header",
+    "header_logo_position": "Logo",
+    "footer_text": "Footer", "footer_font": "Footer", "footer_size": "Footer",
+    "footer_color": "Footer", "footer_bold": "Footer", "footer_italic": "Footer",
+    "footer_page_numbers": "Footer",
+}
+
+
+def _doc_styles_context(scope, org, user=None) -> dict:
+    """Context (``ds``) for the shared document styles editor
+    (templates/accounts/_doc_styles_section.html + static/js/doc-styles-editor.js).
+
+    ``scope`` "org" edits the org's styles; "user" edits ``user``'s overrides
+    on top of them (``styles`` is then the effective set).
+    """
+    from django.urls import reverse
+
+    from core.fonts import org_font_families, user_font_families
+    from core.styles import FONT_CHOICES, get_org_styles, get_user_style_overrides
+
+    org_styles = get_org_styles(org)
+    org_fonts = org_font_families(org) if org is not None else []
+    org_logo_url = org.logo.url if org is not None and org.logo else ""
+    default_label = "your organization's styles" if org is not None else "the default styles"
+    if scope == "user":
+        overrides = get_user_style_overrides(user)
+        styles = {**org_styles, **overrides}
+        user_fonts = user_font_families(user)
+        settings_row = UserSettings.objects.filter(user=user).only("export_logo").first()
+        own_logo_url = settings_row.export_logo.url if settings_row and settings_row.export_logo else ""
+        urls = {
+            "save": reverse("accounts:preferences_styles_update"),
+            "reset": reverse("accounts:preferences_styles_reset"),
+            "font_upload": reverse("accounts:preferences_fonts_upload"),
+            "font_delete": reverse("accounts:preferences_fonts_delete"),
+            "logo_upload": reverse("accounts:preferences_logo_upload"),
+            "logo_delete": reverse("accounts:preferences_logo_delete"),
+        }
+        managed_fonts = user_fonts
+        section_id = "document-styles"
+    else:
+        overrides = {}
+        styles = org_styles
+        user_fonts = []
+        own_logo_url = org_logo_url
+        urls = {
+            "save": reverse("accounts:org_styles_update"),
+            "font_upload": reverse("accounts:org_fonts_upload"),
+            "font_delete": reverse("accounts:org_fonts_delete"),
+            "logo_upload": reverse("accounts:org_logo_upload"),
+            "logo_delete": reverse("accounts:org_logo_delete"),
+        }
+        managed_fonts = org_fonts
+        section_id = "styles"
+
+    logo_url = own_logo_url or (org_logo_url if scope == "user" else "")
+    return {
+        "scope": scope,
+        "section_id": section_id,
+        "styles": styles,
+        "font_choices": FONT_CHOICES,
+        "org_fonts": org_fonts,
+        "user_fonts": user_fonts,
+        "managed_fonts": managed_fonts,
+        "logo_url": logo_url,
+        "logo_is_own": bool(own_logo_url),
+        "is_customized": bool(overrides) or (scope == "user" and bool(own_logo_url)),
+        "default_label": default_label,
+        "config": {
+            "scope": scope,
+            "urls": urls,
+            "styles": styles,
+            "org_styles": org_styles,
+            "org_fonts": org_fonts,
+            "user_fonts": user_fonts,
+            "own_logo_url": own_logo_url,
+            "org_logo_url": org_logo_url,
+            "default_label": default_label,
+            "field_labels": _STYLE_FIELD_LABELS if scope == "user" else {},
+        },
+    }
+
+
+def _user_styles_payload(user, org):
+    """Effective + org styles and the stored overrides, for the settings UI."""
+    from core.styles import get_org_styles, get_user_style_overrides
+
+    invalidate_user_preferences_cache(user)
+    org_styles = get_org_styles(org)
+    overrides = get_user_style_overrides(user)
+    return {"styles": {**org_styles, **overrides}, "org_styles": org_styles, "overrides": overrides}
+
+
+@login_required
+@require_POST
+def preferences_styles_update(request):
+    """Save the user's document styles (full payload); stores only the fields
+    that differ from the org's."""
+    from accounts.models import get_user_org
+    from core.fonts import resolve_fonts
+    from core.styles import compute_user_overrides, get_org_styles, validate_styles
+
+    data, err = _parse_json_body(request)
+    if err:
+        return err
+    clean, error = validate_styles(data)
+    if error:
+        return JsonResponse({"error": error}, status=400)
+
+    org = get_user_org(request.user)
+    overrides = compute_user_overrides(clean, get_org_styles(org))
+
+    def mutate(prefs):
+        if overrides:
+            prefs["styles"] = overrides
+        else:
+            prefs.pop("styles", None)
+
+    update_user_preferences(request.user, mutate)
+
+    font_notes = [
+        {"requested": res.requested, "fidelity": res.fidelity, "note": res.note}
+        for res in resolve_fonts(clean, org, user=request.user).values()
+        if res.fidelity in ("visual", "fallback") and res.note
+    ]
+    return JsonResponse({"ok": True, **_user_styles_payload(request.user, org), "font_notes": font_notes})
+
+
+@login_required
+@require_POST
+def preferences_styles_reset(request):
+    """Back to the organization's styles: drop every override and the personal
+    logo. Personal fonts stay uploaded (a library, just no longer selected)."""
+    from accounts.models import get_user_org
+
+    update_user_preferences(request.user, lambda prefs: prefs.pop("styles", None))
+    with transaction.atomic():
+        settings_row, _ = UserSettings.objects.select_for_update().get_or_create(user=request.user)
+        if settings_row.export_logo:
+            old_name = settings_row.export_logo.name
+            storage = settings_row.export_logo.storage
+            settings_row.export_logo = ""
+            settings_row.save(update_fields=["export_logo"])
+            _delete_stored_file_on_commit(storage, old_name)
+    return JsonResponse({"ok": True, **_user_styles_payload(request.user, get_user_org(request.user))})
+
+
+@login_required
+@require_POST
+@ratelimit(key="user", rate="30/h", method="POST", block=True)
+def preferences_fonts_upload(request):
+    """Upload one personal font face, usable only in the user's own exports."""
+    from core.fonts import ingest_uploaded_font, user_font_families
+
+    max_bytes = getattr(django_settings, "FONT_UPLOAD_MAX_SIZE_BYTES", 5_000_000)
+    too_large = _reject_oversized_request(
+        request, max_bytes + 1_000_000, message="Font is too large."
+    )
+    if too_large:
+        return too_large
+
+    upload = request.FILES.get("file")
+    if not upload:
+        return JsonResponse({"error": "No file uploaded."}, status=400)
+    if upload.size > max_bytes:
+        return JsonResponse(
+            {"error": f"Font is too large (max {max_bytes // 1_000_000} MB)."}, status=400
+        )
+    try:
+        ingest_uploaded_font(
+            user=request.user,
+            filename=upload.name,
+            data=upload.read(),
+            created_by=request.user,
+            max_bytes=max_bytes,
+        )
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    return JsonResponse({"ok": True, "fonts": user_font_families(request.user)})
+
+
+@login_required
+@require_POST
+def preferences_fonts_delete(request):
+    """Delete all faces of one of the user's personal font families."""
+    from accounts.models import FontAsset
+    from core.fonts import user_font_families
+
+    data, err = _parse_json_body(request)
+    if err:
+        return err
+    family_norm = _str_field(data, "family_norm")
+    if not family_norm:
+        return JsonResponse({"error": "Missing font family."}, status=400)
+
+    FontAsset.objects.filter(
+        user=request.user,
+        organization__isnull=True,
+        source=FontAsset.SOURCE_UPLOAD,
+        family_norm=family_norm,
+    ).delete()
+    return JsonResponse({"ok": True, "fonts": user_font_families(request.user)})
+
+
+@login_required
+@require_POST
+@ratelimit(key="user", rate="30/h", method="POST", block=True)
+def preferences_logo_upload(request):
+    """Upload the user's personal header logo (replaces the org's in their exports)."""
+    from accounts.avatars import InvalidLogo, process_org_logo
+
+    too_large = _reject_oversized_request(
+        request,
+        getattr(django_settings, "LOGO_REQUEST_MAX_BYTES", LOGO_REQUEST_MAX_BYTES),
+        message="Image is too large.",
+    )
+    if too_large:
+        return too_large
+
+    upload = request.FILES.get("logo")
+    if not upload:
+        return JsonResponse({"error": "No image was provided."}, status=400)
+    try:
+        ext, processed = process_org_logo(upload)
+    except InvalidLogo as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    with transaction.atomic():
+        settings_row, _ = UserSettings.objects.select_for_update().get_or_create(user=request.user)
+        old_name = settings_row.export_logo.name if settings_row.export_logo else None
+        settings_row.export_logo.save(f"user_{request.user.pk}.{ext}", processed, save=False)
+        settings_row.save(update_fields=["export_logo"])
+        if old_name and old_name != settings_row.export_logo.name:
+            _delete_stored_file_on_commit(settings_row.export_logo.storage, old_name)
+    return JsonResponse({"ok": True, "url": settings_row.export_logo.url})
+
+
+@login_required
+@require_POST
+def preferences_logo_delete(request):
+    """Remove the user's personal logo; their exports use the org's again."""
+    from accounts.models import get_user_org
+
+    with transaction.atomic():
+        settings_row, _ = UserSettings.objects.select_for_update().get_or_create(user=request.user)
+        if settings_row.export_logo:
+            settings_row.export_logo.delete(save=False)
+            settings_row.save(update_fields=["export_logo"])
+    org = get_user_org(request.user)
+    org_logo_url = org.logo.url if org is not None and org.logo else ""
+    return JsonResponse({"ok": True, "org_logo_url": org_logo_url})
 
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,12 @@ organization can configure (Org settings → Styles) and that the canvas → Wor
 export applies. Kept provider/feature-agnostic so other layouts (e.g. a future
 canvas preview) can reuse the same values.
 
-Stored on ``Organization.preferences["styles"]`` (no dedicated model field).
+Stored on ``Organization.preferences["styles"]`` (no dedicated model field). A
+member may override any field for their own exports: the sparse override dict
+lives on ``UserSettings.preferences["styles"]`` and :func:`get_effective_styles`
+layers it over the org's values (Settings → Document styles; "Reset to
+organization default" deletes it). A personal header logo
+(``UserSettings.export_logo``) replaces the org logo the same way.
 The web settings path uses :func:`get_org_styles`, :func:`validate_styles` and
 :data:`FONT_CHOICES`; the export path additionally uses :func:`apply_doc_styles`
 (which imports python-docx lazily so the settings page stays light).
@@ -162,6 +167,40 @@ def get_org_styles(org) -> dict:
     return styles
 
 
+def get_user_style_overrides(user) -> dict:
+    """A member's personal style overrides (sparse: only the fields they changed).
+
+    Stored on ``UserSettings.preferences["styles"]`` by the Settings → Document
+    styles endpoint, already validated. DB read (memoized on the user instance).
+    """
+    from accounts.models import get_user_preferences_dict
+
+    stored = get_user_preferences_dict(user).get("styles")
+    if not isinstance(stored, dict):
+        return {}
+    return {k: v for k, v in stored.items() if k in STYLE_DEFAULTS and v is not None}
+
+
+def get_effective_styles(org, user) -> dict:
+    """Styles an export for ``user`` uses: defaults ← org ← the user's overrides.
+
+    Fields the user never changed keep following the org's setting. DB read for
+    the user layer, so call it from a sync context.
+    """
+    styles = get_org_styles(org)
+    styles.update(get_user_style_overrides(user))
+    return styles
+
+
+def compute_user_overrides(clean: dict, org_styles: dict) -> dict:
+    """The fields of a validated full payload that differ from the org's styles.
+
+    Only these are stored for the user, so a field set back to the org's value
+    follows the org again.
+    """
+    return {k: v for k, v in clean.items() if k in STYLE_DEFAULTS and org_styles.get(k) != v}
+
+
 def validate_styles(data) -> tuple[dict | None, str | None]:
     """Validate a styles payload from the settings endpoint.
 
@@ -309,10 +348,40 @@ def resolve_org_logo(styles: dict, org) -> LogoRender | None:
     image's intrinsic size. Never raises: any failure logs and returns ``None`` so
     a broken or missing logo can't take down an export.
     """
+    return _resolve_logo(styles, getattr(org, "logo", None))
+
+
+def user_export_logo(user):
+    """The member's personal export logo field (``UserSettings.export_logo``) or
+    ``None``. DB read."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return None
+    from accounts.models import UserSettings
+
+    settings_row = UserSettings.objects.filter(user=user).only("export_logo").first()
+    logo = getattr(settings_row, "export_logo", None)
+    return logo or None
+
+
+def resolve_export_logo(styles: dict, org, user) -> LogoRender | None:
+    """The header logo for ``user``'s export: their personal logo when they
+    uploaded one, else the org's. Placement comes from the effective ``styles``.
+    Same contract as :func:`resolve_org_logo` (sync, never raises)."""
     position = (styles.get("header_logo_position") or "none").strip()
     if position not in ("left", "right"):
         return None
-    logo = getattr(org, "logo", None)
+    try:
+        logo = user_export_logo(user)
+    except Exception:  # noqa: BLE001
+        logger.warning("User export logo lookup failed", exc_info=True)
+        logo = None
+    return _resolve_logo(styles, logo or getattr(org, "logo", None))
+
+
+def _resolve_logo(styles: dict, logo) -> LogoRender | None:
+    position = (styles.get("header_logo_position") or "none").strip()
+    if position not in ("left", "right"):
+        return None
     if not logo:
         return None
     try:
@@ -326,7 +395,7 @@ def resolve_org_logo(styles: dict, org) -> LogoRender | None:
             return None
         return LogoRender(data=data, aspect=width / height, position=position)
     except Exception:  # noqa: BLE001
-        logger.warning("Org logo resolution failed", exc_info=True)
+        logger.warning("Export logo resolution failed", exc_info=True)
         return None
 
 

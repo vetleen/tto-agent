@@ -1,0 +1,8 @@
+{% comment %}Options for a document-styles font picker. Uploaded fonts come first and are
+highlighted: the organization's, then (personal scope) the user's own; then the
+curated groups; then "Custom…". doc-styles-editor.js rebuilds the uploaded
+groups (data-font-group) after an upload/removal.{% endcomment %}
+{% if ds.org_fonts %}<optgroup label="Organization fonts" data-font-group="org" class="style-font-uploaded font-semibold text-fg-brand">{% for f in ds.org_fonts %}<option value="{{ f.family }}">{{ f.family }}</option>{% endfor %}</optgroup>{% endif %}
+{% if ds.scope == "user" and ds.user_fonts %}<optgroup label="Your fonts" data-font-group="user" class="style-font-uploaded font-semibold text-fg-brand">{% for f in ds.user_fonts %}<option value="{{ f.family }}">{{ f.family }}</option>{% endfor %}</optgroup>{% endif %}
+{% for grp in ds.font_choices %}<optgroup label="{{ grp.group }}">{% for f in grp.fonts %}<option value="{{ f }}">{{ f }}</option>{% endfor %}</optgroup>{% endfor %}
+<option value="__custom__">Custom&hellip;</option>

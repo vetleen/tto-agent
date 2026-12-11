@@ -73,6 +73,13 @@ def delete_logo_on_org_delete(sender, instance, **kwargs):
     _delete_file_field(instance.logo, model="Organization.logo", pk=instance.pk)
 
 
+@receiver(post_delete, sender="accounts.UserSettings")
+def delete_export_logo_on_settings_delete(sender, instance, **kwargs):
+    """Remove the user's personal export logo blob when their settings row goes
+    (it cascades from the user)."""
+    _delete_file_field(instance.export_logo, model="UserSettings.export_logo", pk=instance.pk)
+
+
 @receiver(post_delete, sender="accounts.FontAsset")
 def delete_blob_on_font_asset_delete(sender, instance, **kwargs):
     """Remove the font blob from storage on delete. Connecting this receiver

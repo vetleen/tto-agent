@@ -74,6 +74,32 @@ class CanvasPdfExportTests(TestCase):
         self.assertTrue(any(n["fidelity"] == "fallback" for n in notes))
         self.assertTrue(any("Zzqx Nonexistent Font" in n["note"] for n in notes))
 
+    def test_user_override_and_personal_font_reach_the_pdf_css(self):
+        import tempfile
+        from pathlib import Path
+
+        from django.test import override_settings
+
+        from accounts.models import UserSettings
+        from core import fonts as core_fonts
+
+        org = Organization.objects.create(name="Acme", slug="acme")
+        org.preferences = {"styles": {"body_font": "Georgia"}}
+        org.save(update_fields=["preferences"])
+        Membership.objects.create(user=self.user, org=org, role=Membership.Role.MEMBER)
+        settings_row = UserSettings.objects.get(user=self.user)
+        settings_row.preferences = {"styles": {"body_font": "Carlito"}}
+        settings_row.save(update_fields=["preferences"])
+
+        data = (Path(core_fonts.__file__).resolve().parent / "assets" / "fonts" / "Carlito" / "Carlito-Regular.ttf").read_bytes()
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            core_fonts.ingest_uploaded_font(user=self.user, filename="c.ttf", data=data)
+            with mock.patch("chat.pdf_export.render_canvas_pdf", return_value=FAKE_PDF) as render:
+                resp = self._post("?format=pdf")
+        self.assertEqual(resp.status_code, 200)
+        css = render.call_args.kwargs["css"]
+        self.assertIn(f"wf-user-{self.user.pk}-carlito", css)
+
     def test_render_failure_returns_500(self):
         with mock.patch("chat.pdf_export.render_canvas_pdf", side_effect=RuntimeError("boom")):
             resp = self._post("?format=pdf")

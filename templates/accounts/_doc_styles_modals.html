@@ -1,0 +1,199 @@
+{% comment %}Modals of the document styles editor (custom font, table, header,
+footer) — see _doc_styles_section.html. Context: ``ds``.{% endcomment %}
+<!-- Custom font modal (above the settings modals so it can stack over them) -->
+<div id="custom-font-modal" tabindex="-1" aria-hidden="true" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+  <div class="relative w-full max-w-md rounded-base border border-default bg-neutral-primary shadow-lg">
+    <div class="flex items-center justify-between border-b border-default px-5 py-3">
+      <h3 class="text-base font-semibold text-heading">Custom font</h3>
+      <button type="button" class="custom-font-cancel text-2xl leading-none text-body hover:text-heading" aria-label="Close">&times;</button>
+    </div>
+    <div class="px-5 py-4">
+      <label class="block text-sm font-medium text-heading" for="custom-font-input">Font name</label>
+      <input type="text" id="custom-font-input" placeholder="e.g. PT Sans" maxlength="64" class="mt-2 block w-full rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+      <p class="mt-2 text-xs text-body">Type any font name. In Word it's used if installed on the reader's device. In PDF we fetch it from Google Fonts when available (or substitute a close match and warn you). For an exact, guaranteed match, upload the font under "{% if ds.scope == "user" %}Your fonts{% else %}Brand fonts{% endif %}" instead. Letters, numbers, spaces and hyphens only.</p>
+      <p id="custom-font-error" class="mt-2 hidden text-xs text-danger"></p>
+    </div>
+    <div class="flex justify-end gap-2 border-t border-default px-5 py-3">
+      <button type="button" class="custom-font-cancel rounded-base border border-default px-3 py-1.5 text-sm text-body hover:bg-neutral-secondary-soft">Cancel</button>
+      <button type="button" id="custom-font-apply" class="rounded-base bg-brand text-on-brand text-sm px-4 py-1.5 hover:bg-brand-strong focus:outline-none focus:ring-2 focus:ring-brand-medium">Apply</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Table settings modal -->
+<div id="table-settings-modal" tabindex="-1" aria-hidden="true" class="settings-modal hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+  <div class="relative w-full max-w-lg rounded-base border border-default bg-neutral-primary shadow-lg max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-default px-5 py-3 sticky top-0 bg-neutral-primary">
+      <h3 class="text-base font-semibold text-heading">Table settings</h3>
+      <button type="button" class="settings-modal-close text-2xl leading-none text-body hover:text-heading" aria-label="Close">&times;</button>
+    </div>
+    <div class="divide-y divide-default">
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-accent-color-text">Header shading (accent)</label>
+        <p class="text-xs text-body mt-0.5">Shades table header rows. Leave blank for none. Header text is bolded and repeats across page breaks automatically.</p>
+        <div class="mt-2 flex items-center gap-2">
+          <input type="color" id="style-accent-color" value="{{ ds.styles.accent_color|default:'#2563EB' }}" aria-label="Accent colour swatch" class="h-9 w-12 rounded-base border border-default bg-neutral-primary p-1 cursor-pointer">
+          <input type="text" id="style-accent-color-text" data-style-color="accent_color" data-style-picker="style-accent-color" value="{{ ds.styles.accent_color }}" placeholder="none" maxlength="7" class="wf-mono w-32 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+          <button type="button" id="style-accent-clear" class="text-sm text-fg-accent hover:underline">Clear</button>
+        </div>
+      </div>
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-table-border-style">Borders</label>
+        <p class="text-xs text-body mt-0.5">Which gridlines to draw, and their colour.</p>
+        <div class="mt-2 flex items-center gap-2">
+          <select id="style-table-border-style" class="flex-1 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+            <option value="all">All borders</option>
+            <option value="horizontal">Horizontal lines only</option>
+            <option value="header">Header rule only</option>
+            <option value="none">No borders</option>
+          </select>
+          <input type="color" id="style-table-border-color" value="{{ ds.styles.table_border_color }}" aria-label="Border colour swatch" class="h-9 w-12 rounded-base border border-default bg-neutral-primary p-1 cursor-pointer">
+          <input type="text" id="style-table-border-color-text" data-style-color="table_border_color" data-style-picker="style-table-border-color" value="{{ ds.styles.table_border_color }}" maxlength="7" aria-label="Border colour hex" class="wf-mono w-32 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+        </div>
+      </div>
+      <div class="px-5 py-4">
+        <label class="flex items-start gap-3 cursor-pointer">
+          <input type="checkbox" id="style-table-banded" {% if ds.styles.table_banded %}checked{% endif %} class="mt-0.5 rounded border-default text-brand focus:ring-brand-medium">
+          <span>
+            <span class="block text-sm font-medium text-heading">Banded rows</span>
+            <span class="block text-xs text-body mt-0.5">Tint every other row for readability.</span>
+          </span>
+        </label>
+      </div>
+    </div>
+    <div class="flex justify-end border-t border-default px-5 py-3 sticky bottom-0 bg-neutral-primary">
+      <button type="button" class="settings-modal-close rounded-base bg-brand text-on-brand text-sm px-4 py-1.5 hover:bg-brand-strong focus:outline-none focus:ring-2 focus:ring-brand-medium">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Header settings modal -->
+<div id="header-settings-modal" tabindex="-1" aria-hidden="true" class="settings-modal hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+  <div class="relative w-full max-w-lg rounded-base border border-default bg-neutral-primary shadow-lg max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-default px-5 py-3 sticky top-0 bg-neutral-primary">
+      <h3 class="text-base font-semibold text-heading">Header settings</h3>
+      <button type="button" class="settings-modal-close text-2xl leading-none text-body hover:text-heading" aria-label="Close">&times;</button>
+    </div>
+    <div class="divide-y divide-default">
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-header-text">Header text</label>
+        <p class="text-xs text-body mt-0.5">Shown at the top of every page. Leave blank for no header.</p>
+        <input type="text" id="style-header-text" maxlength="200" value="{{ ds.styles.header_text }}" class="mt-2 block w-full rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+      </div>
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-header-font">Font &amp; size</label>
+        <div class="mt-2 flex gap-3">
+          <select id="style-header-font" data-style-font="header_font" class="style-font-select flex-1 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+            {% include "accounts/_doc_styles_font_options.html" %}
+          </select>
+          <input type="number" id="style-header-size" min="6" max="24" step="1" value="{{ ds.styles.header_size }}" aria-label="Header size in points" class="wf-mono w-24 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+        </div>
+      </div>
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-header-color-text">Colour &amp; style</label>
+        <div class="mt-2 flex items-center gap-2 flex-wrap">
+          <input type="color" id="style-header-color" value="{{ ds.styles.header_color }}" aria-label="Header colour swatch" class="h-9 w-12 rounded-base border border-default bg-neutral-primary p-1 cursor-pointer">
+          <input type="text" id="style-header-color-text" data-style-color="header_color" data-style-picker="style-header-color" value="{{ ds.styles.header_color }}" maxlength="7" class="wf-mono w-32 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+          <label class="flex items-center gap-2 text-sm text-body cursor-pointer ml-2">
+            <input type="checkbox" id="style-header-bold" {% if ds.styles.header_bold %}checked{% endif %} class="rounded border-default text-brand focus:ring-brand-medium"> Bold
+          </label>
+          <label class="flex items-center gap-2 text-sm text-body cursor-pointer">
+            <input type="checkbox" id="style-header-italic" {% if ds.styles.header_italic %}checked{% endif %} class="rounded border-default text-brand focus:ring-brand-medium"> Italic
+          </label>
+        </div>
+      </div>
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading">Logo</label>
+        {% if ds.scope == "user" %}
+        <p class="text-xs text-body mt-0.5">Optional. Shown in the header. Upload your own to use it instead of your organization&rsquo;s in your exports. PNG, JPEG or WebP &mdash; scaled to fit.</p>
+        {% else %}
+        <p class="text-xs text-body mt-0.5">Optional. Shown in the header. PNG, JPEG or WebP &mdash; scaled to fit.</p>
+        {% endif %}
+        <div class="mt-3 flex items-center gap-4">
+          <span id="ds-logo-preview" class="inline-flex h-12 min-w-12 max-w-40 shrink-0 items-center justify-center overflow-hidden rounded-base border border-default bg-neutral-primary-soft px-2">
+            {% if ds.logo_url %}<img src="{{ ds.logo_url }}" alt="Logo" class="max-h-12 w-auto object-contain">{% else %}<span class="text-xs text-body">None</span>{% endif %}
+          </span>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-2">
+              <button type="button" id="ds-logo-upload-btn" class="inline-flex items-center gap-1.5 rounded-base border border-default bg-neutral-primary-soft px-4 py-2 text-sm font-medium text-heading hover:bg-neutral-secondary-soft focus:outline-none focus:ring-4 focus:ring-neutral-tertiary disabled:opacity-50 disabled:cursor-not-allowed transition-colors">Upload logo</button>
+              <button type="button" id="ds-logo-remove-btn" class="text-fg-danger hover:underline disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium px-2 py-2 focus:outline-none{% if not ds.logo_is_own %} hidden{% endif %}">Remove</button>
+            </div>
+            {% if ds.scope == "user" %}<span id="ds-logo-source" class="text-xs text-body{% if ds.logo_is_own or not ds.logo_url %} hidden{% endif %}">Your organization&rsquo;s logo</span>{% endif %}
+          </div>
+        </div>
+        <input type="file" id="ds-logo-input" accept="image/png,image/jpeg,image/webp" class="hidden">
+        <p id="ds-logo-error" class="text-xs text-fg-danger hidden mt-2"></p>
+        <fieldset id="ds-logo-position" class="mt-4{% if not ds.logo_url %} hidden{% endif %}">
+          <legend class="text-sm font-medium text-heading">Placement</legend>
+          <p class="text-xs text-body mt-0.5">Which side of the header &mdash; your text moves to the other side.</p>
+          <div class="mt-2 flex flex-wrap gap-4">
+            <label class="flex items-center gap-2 text-sm text-body cursor-pointer">
+              <input type="radio" name="logo-position" value="left" {% if ds.styles.header_logo_position == 'left' %}checked{% endif %} class="border-default text-brand focus:ring-brand-medium"> Left
+            </label>
+            <label class="flex items-center gap-2 text-sm text-body cursor-pointer">
+              <input type="radio" name="logo-position" value="right" {% if ds.styles.header_logo_position == 'right' %}checked{% endif %} class="border-default text-brand focus:ring-brand-medium"> Right
+            </label>
+            <label class="flex items-center gap-2 text-sm text-body cursor-pointer">
+              <input type="radio" name="logo-position" value="none" {% if ds.styles.header_logo_position != 'left' and ds.styles.header_logo_position != 'right' %}checked{% endif %} class="border-default text-brand focus:ring-brand-medium"> Don&rsquo;t include
+            </label>
+          </div>
+        </fieldset>
+      </div>
+    </div>
+    <div class="flex justify-end border-t border-default px-5 py-3 sticky bottom-0 bg-neutral-primary">
+      <button type="button" class="settings-modal-close rounded-base bg-brand text-on-brand text-sm px-4 py-1.5 hover:bg-brand-strong focus:outline-none focus:ring-2 focus:ring-brand-medium">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Footer settings modal -->
+<div id="footer-settings-modal" tabindex="-1" aria-hidden="true" class="settings-modal hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+  <div class="relative w-full max-w-lg rounded-base border border-default bg-neutral-primary shadow-lg max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-default px-5 py-3 sticky top-0 bg-neutral-primary">
+      <h3 class="text-base font-semibold text-heading">Footer settings</h3>
+      <button type="button" class="settings-modal-close text-2xl leading-none text-body hover:text-heading" aria-label="Close">&times;</button>
+    </div>
+    <div class="divide-y divide-default">
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-footer-text">Footer text</label>
+        <p class="text-xs text-body mt-0.5">Bottom-left of the footer. Leave blank for none.</p>
+        <input type="text" id="style-footer-text" maxlength="200" value="{{ ds.styles.footer_text }}" class="mt-2 block w-full rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+      </div>
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-footer-font">Font &amp; size</label>
+        <div class="mt-2 flex gap-3">
+          <select id="style-footer-font" data-style-font="footer_font" class="style-font-select flex-1 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+            {% include "accounts/_doc_styles_font_options.html" %}
+          </select>
+          <input type="number" id="style-footer-size" min="6" max="24" step="1" value="{{ ds.styles.footer_size }}" aria-label="Footer size in points" class="wf-mono w-24 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+        </div>
+      </div>
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-footer-color-text">Colour &amp; style</label>
+        <div class="mt-2 flex items-center gap-2 flex-wrap">
+          <input type="color" id="style-footer-color" value="{{ ds.styles.footer_color }}" aria-label="Footer colour swatch" class="h-9 w-12 rounded-base border border-default bg-neutral-primary p-1 cursor-pointer">
+          <input type="text" id="style-footer-color-text" data-style-color="footer_color" data-style-picker="style-footer-color" value="{{ ds.styles.footer_color }}" maxlength="7" class="wf-mono w-32 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+          <label class="flex items-center gap-2 text-sm text-body cursor-pointer ml-2">
+            <input type="checkbox" id="style-footer-bold" {% if ds.styles.footer_bold %}checked{% endif %} class="rounded border-default text-brand focus:ring-brand-medium"> Bold
+          </label>
+          <label class="flex items-center gap-2 text-sm text-body cursor-pointer">
+            <input type="checkbox" id="style-footer-italic" {% if ds.styles.footer_italic %}checked{% endif %} class="rounded border-default text-brand focus:ring-brand-medium"> Italic
+          </label>
+        </div>
+      </div>
+      <div class="px-5 py-4">
+        <label class="flex items-start gap-3 cursor-pointer">
+          <input type="checkbox" id="style-footer-page-numbers" {% if ds.styles.footer_page_numbers %}checked{% endif %} class="mt-0.5 rounded border-default text-brand focus:ring-brand-medium">
+          <span>
+            <span class="block text-sm font-medium text-heading">Page numbers</span>
+            <span class="block text-xs text-body mt-0.5">Show &ldquo;3 / 12&rdquo; at the bottom-right of the footer.</span>
+          </span>
+        </label>
+      </div>
+    </div>
+    <div class="flex justify-end border-t border-default px-5 py-3 sticky bottom-0 bg-neutral-primary">
+      <button type="button" class="settings-modal-close rounded-base bg-brand text-on-brand text-sm px-4 py-1.5 hover:bg-brand-strong focus:outline-none focus:ring-2 focus:ring-brand-medium">Done</button>
+    </div>
+  </div>
+</div>

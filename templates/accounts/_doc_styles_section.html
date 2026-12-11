@@ -1,0 +1,120 @@
+{% comment %}
+Document styles editor — shared by Org settings (scope "org": the org's styles)
+and personal Settings (scope "user": the member's overrides on top of the org's).
+Context: ``ds`` from accounts.views.settings._doc_styles_context. The modals live
+in _doc_styles_modals.html and the behaviour in static/js/doc-styles-editor.js.
+{% endcomment %}
+<section id="{{ ds.section_id }}" class="scroll-mt-24" data-doc-styles>
+  <div class="mb-3">
+    <h2 class="text-base font-semibold text-heading">Document styles</h2>
+    {% if ds.scope == "user" %}
+    <p class="mt-0.5 text-sm text-body">How documents look when you export a canvas to Word or PDF. You start from your organization&rsquo;s styles; anything you change here applies to your exports only.</p>
+    {% else %}
+    <p class="mt-0.5 text-sm text-body">Design settings used when exporting documents (a canvas to Word or PDF). Applies to everyone in this organization; members can adjust them for their own exports.</p>
+    {% endif %}
+  </div>
+  {% if ds.scope == "user" %}
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-base border border-default bg-neutral-primary-soft px-4 py-2.5">
+    <p id="ds-override-status" class="text-sm text-body" role="status">{% if ds.is_customized %}Customized{% else %}Using {{ ds.default_label }}{% endif %}</p>
+    <button type="button" id="ds-reset-btn" class="text-sm font-medium text-fg-danger hover:underline disabled:opacity-50 disabled:cursor-not-allowed{% if not ds.is_customized %} hidden{% endif %}">Reset to {{ ds.default_label }}</button>
+  </div>
+  {% endif %}
+  <div id="style-font-warnings" class="mb-3 hidden rounded-base border border-default bg-neutral-secondary-soft px-4 py-2.5 text-sm text-body"></div>
+  <div class="rounded-base border border-default bg-neutral-primary-soft overflow-hidden">
+    <div class="divide-y divide-default">
+
+      <!-- Body font + size -->
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-body-font">Body font</label>
+        <p class="text-xs text-body mt-0.5">Font and size for normal paragraph text.</p>
+        <div class="mt-2 flex gap-3">
+          <select
+            id="style-body-font"
+            data-style-font="body_font"
+            class="style-font-select flex-1 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium"
+          >
+            {% include "accounts/_doc_styles_font_options.html" %}
+          </select>
+          <input
+            type="number"
+            id="style-body-size"
+            data-style="body_size"
+            min="8" max="24" step="1"
+            value="{{ ds.styles.body_size }}"
+            aria-label="Body font size in points"
+            class="wf-mono w-24 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium"
+          >
+        </div>
+      </div>
+
+      <!-- Heading font -->
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-heading-font">Heading font</label>
+        <p class="text-xs text-body mt-0.5">Font for headings (Heading 1&ndash;6). Can differ from the body font.</p>
+        <select
+          id="style-heading-font"
+          data-style-font="heading_font"
+          class="style-font-select mt-2 block w-full rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium"
+        >
+          {% include "accounts/_doc_styles_font_options.html" %}
+        </select>
+      </div>
+
+      <!-- Heading colour -->
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-heading-color-text">Heading colour</label>
+        <p class="text-xs text-body mt-0.5">Colour applied to all headings.</p>
+        <div class="mt-2 flex items-center gap-2">
+          <input type="color" id="style-heading-color" value="{{ ds.styles.heading_color }}" aria-label="Heading colour swatch" class="h-9 w-12 rounded-base border border-default bg-neutral-primary p-1 cursor-pointer">
+          <input type="text" id="style-heading-color-text" data-style-color="heading_color" data-style-picker="style-heading-color" value="{{ ds.styles.heading_color }}" maxlength="7" class="wf-mono w-32 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+        </div>
+      </div>
+
+      <!-- Body text colour -->
+      <div class="px-5 py-4">
+        <label class="block text-sm font-medium text-heading" for="style-body-color-text">Body text colour</label>
+        <p class="text-xs text-body mt-0.5">Colour for normal paragraph text. Usually left near-black.</p>
+        <div class="mt-2 flex items-center gap-2">
+          <input type="color" id="style-body-color" value="{{ ds.styles.body_color }}" aria-label="Body text colour swatch" class="h-9 w-12 rounded-base border border-default bg-neutral-primary p-1 cursor-pointer">
+          <input type="text" id="style-body-color-text" data-style-color="body_color" data-style-picker="style-body-color" value="{{ ds.styles.body_color }}" maxlength="7" class="wf-mono w-32 rounded-base border border-default bg-neutral-primary text-body text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-medium">
+        </div>
+      </div>
+
+      <!-- Section editors -->
+      <div class="px-5 py-4">
+        <p class="text-xs text-body mb-2">More export options</p>
+        <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <button type="button" class="settings-modal-open text-fg-accent hover:underline" data-modal="table-settings-modal">Table settings &rarr;</button>
+          <button type="button" class="settings-modal-open text-fg-accent hover:underline" data-modal="header-settings-modal">Header settings &rarr;</button>
+          <button type="button" class="settings-modal-open text-fg-accent hover:underline" data-modal="footer-settings-modal">Footer settings &rarr;</button>
+        </div>
+      </div>
+
+      <!-- Uploaded fonts (PDF export) -->
+      <div class="px-5 py-4">
+        {% if ds.scope == "user" %}
+        <label class="block text-sm font-medium text-heading">Your fonts (PDF)</label>
+        <p class="text-xs text-body mt-0.5">Word documents store only a font name, but PDFs embed the actual font. Common fonts (Calibri, Arial&hellip;), most Google Fonts and your organization&rsquo;s fonts are handled automatically. Upload your own typefaces here for an exact match &mdash; only you can use them. Add Regular, Bold, Italic and Bold-Italic separately for full coverage. .ttf, .otf, .woff or .woff2; max 5&nbsp;MB each. Fonts whose licence forbids embedding are rejected.</p>
+        {% else %}
+        <label class="block text-sm font-medium text-heading">Brand fonts (PDF)</label>
+        <p class="text-xs text-body mt-0.5">Word documents store only a font name, but PDFs embed the actual font. Common fonts (Calibri, Arial&hellip;) and most Google Fonts are handled automatically. Upload your own typefaces here for an exact match &mdash; add Regular, Bold, Italic and Bold-Italic separately for full coverage. .ttf, .otf, .woff or .woff2; max 5&nbsp;MB each. Fonts whose licence forbids embedding are rejected.</p>
+        {% endif %}
+        <ul id="ds-fonts-list" class="mt-3 space-y-1.5">
+          {% for f in ds.managed_fonts %}
+          <li class="flex items-center justify-between gap-3 text-sm" data-family-norm="{{ f.family_norm }}">
+            <span class="text-heading">{{ f.family }} <span class="text-xs text-body opacity-70">({{ f.faces|length }} face{{ f.faces|length|pluralize }})</span></span>
+            <button type="button" class="ds-font-delete text-xs text-fg-danger hover:underline" data-family-norm="{{ f.family_norm }}">Remove</button>
+          </li>
+          {% endfor %}
+        </ul>
+        <p id="ds-fonts-empty" class="mt-2 text-xs text-body opacity-70 {% if ds.managed_fonts %}hidden{% endif %}">{% if ds.scope == "user" %}You haven&rsquo;t uploaded any fonts.{% else %}No brand fonts uploaded yet.{% endif %}</p>
+        <div class="mt-3 flex items-center gap-3">
+          <input type="file" id="ds-font-file" accept=".ttf,.otf,.woff,.woff2" class="hidden">
+          <button type="button" id="ds-font-upload-btn" class="rounded-base border border-default px-3 py-1.5 text-sm text-body hover:bg-neutral-secondary-soft">Upload font&hellip;</button>
+          <span id="ds-font-status" class="text-xs text-body"></span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>

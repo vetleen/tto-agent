@@ -132,6 +132,13 @@ class UserSettings(models.Model):
         default=Theme.SYSTEM,
     )
     preferences = models.JSONField(default=dict, blank=True)
+    # Personal header logo for exported documents (Settings → Document styles).
+    # Overrides Organization.logo for this user's exports; processed like the org
+    # logo (accounts.avatars.process_org_logo). Placement is the effective
+    # styles' header_logo_position (user override, else the org's).
+    export_logo = models.ImageField(
+        upload_to="user_logos/%Y/%m/", blank=True, max_length=500
+    )
 
     def __str__(self) -> str:
         return f"Settings for {self.user}"
@@ -335,9 +342,12 @@ class FontAsset(models.Model):
     * ``upload`` — an org-uploaded brand typeface (``organization`` set). Only
       faces whose OS/2 ``fsType`` permits embedding are stored (checked on
       upload), since embedding into a PDF is redistribution.
+    * ``upload`` with ``user`` set (``organization`` null) — a member's personal
+      font for their own document exports (Settings → Document styles); visible
+      to that user only.
     * ``google`` — a face auto-fetched from Google Fonts and cached globally
-      (``organization`` null) so a custom font someone typed renders without a
-      per-export round trip.
+      (``organization`` and ``user`` null) so a custom font someone typed renders
+      without a per-export round trip.
 
     The PDF resolver (:mod:`core.fonts`) reads ``blob`` and embeds it via CSS
     ``@font-face``. Bundled OFL substitute fonts live in the repo, not here.
@@ -351,6 +361,13 @@ class FontAsset(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(
         Organization,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="font_assets",
+    )
+    user = models.ForeignKey(
+        User,
         on_delete=models.CASCADE,
         null=True,
         blank=True,
@@ -390,9 +407,16 @@ class FontAsset(models.Model):
         indexes = [
             models.Index(fields=["organization", "family_norm"]),
             models.Index(fields=["source", "family_norm"]),
+            models.Index(fields=["user", "family_norm"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~(models.Q(organization__isnull=False) & models.Q(user__isnull=False)),
+                name="fontasset_single_owner",
+            ),
         ]
 
     def __str__(self) -> str:
-        scope = self.organization_id or "global"
+        scope = self.organization_id or (f"user {self.user_id}" if self.user_id else "global")
         flag = "i" if self.style == self.STYLE_ITALIC else ""
         return f"{self.family} {self.weight}{flag} ({scope})"

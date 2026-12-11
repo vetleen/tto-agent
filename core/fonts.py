@@ -231,21 +231,30 @@ def _face_from_asset(asset) -> FontFace | None:
     return FontFace(asset.weight, asset.style, data, fmt)
 
 
-def _uploaded_resolution(requested, normalized, org):
+def _owner_filter(org=None, user=None) -> dict:
+    """``FontAsset`` filter kwargs for one owner's uploads (exactly one of the two)."""
+    if user is not None:
+        return {"user": user, "organization__isnull": True}
+    return {"organization": org, "user__isnull": True}
+
+
+def _uploaded_resolution(requested, normalized, org=None, *, user=None):
     from accounts.models import FontAsset
 
     rows = list(
         FontAsset.objects.filter(
-            organization=org, family_norm=normalized, embeddable=True
+            **_owner_filter(org, user),
+            source=FontAsset.SOURCE_UPLOAD, family_norm=normalized, embeddable=True,
         ).order_by("weight", "style", "-created_at")
     )
     faces = [f for f in (_face_from_asset(r) for r in rows) if f is not None]
     if not faces:
         return None
     label = rows[0].family or requested
+    owner = f"user-{user.pk}" if user is not None else f"org-{org.id}"
     return FontResolution(
         requested=requested,
-        css_family=f"wf-org-{org.id}-{re.sub(r'[^a-z0-9]+', '-', normalized)}",
+        css_family=f"wf-{owner}-{re.sub(r'[^a-z0-9]+', '-', normalized)}",
         generic="sans-serif",
         faces=faces,
         fidelity="exact",
@@ -383,10 +392,22 @@ def _google_resolution(requested, normalized):
 
 # --- public API -------------------------------------------------------------
 
-def resolve_font(name: str, *, org=None) -> FontResolution:
-    """Resolve one font name to a :class:`FontResolution` (never raises)."""
+def resolve_font(name: str, *, org=None, user=None) -> FontResolution:
+    """Resolve one font name to a :class:`FontResolution` (never raises).
+
+    Order: the user's own uploads, the org's uploads, bundled, substitute,
+    Google Fonts, fallback.
+    """
     requested = (name or "").strip() or FALLBACK_FONT
     normalized = normalize_font_name(requested)
+
+    if user is not None and getattr(user, "pk", None):
+        try:
+            res = _uploaded_resolution(requested, normalized, user=user)
+            if res is not None:
+                return res
+        except Exception:  # noqa: BLE001
+            logger.warning("User-font lookup failed for %r", requested, exc_info=True)
 
     if org is not None:
         try:
@@ -424,13 +445,13 @@ def resolve_font(name: str, *, org=None) -> FontResolution:
     return fallback
 
 
-def resolve_fonts(styles: dict, org=None) -> dict[str, FontResolution]:
+def resolve_fonts(styles: dict, org=None, user=None) -> dict[str, FontResolution]:
     """Resolve every distinct font named in ``styles`` (deduped by name)."""
     names = {
         (styles.get(key) or "").strip()
         for key in ("body_font", "heading_font", "header_font", "footer_font")
     }
-    return {name: resolve_font(name, org=org) for name in names if name}
+    return {name: resolve_font(name, org=org, user=user) for name in names if name}
 
 
 # --- org font upload --------------------------------------------------------
@@ -438,8 +459,9 @@ def resolve_fonts(styles: dict, org=None) -> dict[str, FontResolution]:
 _EXT_FOR_FMT = {"truetype": "ttf", "opentype": "otf", "woff": "woff", "woff2": "woff2"}
 
 
-def ingest_uploaded_font(org, *, filename, data, created_by=None, max_bytes=None):
-    """Validate and store one uploaded font face for ``org``.
+def ingest_uploaded_font(org=None, *, user=None, filename, data, created_by=None, max_bytes=None):
+    """Validate and store one uploaded font face for ``org`` (or, with ``user``,
+    a personal font only that user's exports can use).
 
     Returns the created (or existing, by content hash) ``FontAsset``. Raises
     ``ValueError`` with a user-facing message if the file isn't a usable,
@@ -468,7 +490,8 @@ def ingest_uploaded_font(org, *, filename, data, created_by=None, max_bytes=None
         raise ValueError("Could not read the font's family name.")
 
     sha = hashlib.sha256(data).hexdigest()
-    existing = FontAsset.objects.filter(organization=org, sha256=sha).first()
+    owner = _owner_filter(org, user)
+    existing = FontAsset.objects.filter(**owner, source=FontAsset.SOURCE_UPLOAD, sha256=sha).first()
     if existing is not None:
         return existing
 
@@ -487,7 +510,7 @@ def ingest_uploaded_font(org, *, filename, data, created_by=None, max_bytes=None
     # emit conflicting @font-face rules and render nondeterministically.
     dupes = list(
         FontAsset.objects.filter(
-            organization=org,
+            **owner,
             source=FontAsset.SOURCE_UPLOAD,
             family_norm=normalized,
             weight=meta["weight"],
@@ -517,7 +540,8 @@ def ingest_uploaded_font(org, *, filename, data, created_by=None, max_bytes=None
         return asset
 
     asset = FontAsset(
-        organization=org,
+        organization=None if user is not None else org,
+        user=user,
         family=family,
         family_norm=normalized,
         source=FontAsset.SOURCE_UPLOAD,
@@ -534,12 +558,15 @@ def ingest_uploaded_font(org, *, filename, data, created_by=None, max_bytes=None
     return asset
 
 
-def org_font_families(org) -> list[dict]:
-    """Uploaded fonts for ``org``, grouped by family (for the settings UI)."""
+def font_families(org=None, *, user=None) -> list[dict]:
+    """Uploaded fonts for ``org`` (or, with ``user``, that user's personal
+    fonts), grouped by family (for the settings UI)."""
     from accounts.models import FontAsset
 
+    if user is None and org is None:
+        return []
     rows = FontAsset.objects.filter(
-        organization=org, source=FontAsset.SOURCE_UPLOAD
+        **_owner_filter(org, user), source=FontAsset.SOURCE_UPLOAD
     ).order_by("family", "weight", "style")
     families: dict[str, dict] = {}
     for row in rows:
@@ -548,3 +575,13 @@ def org_font_families(org) -> list[dict]:
         )
         fam["faces"].append({"weight": row.weight, "style": row.style})
     return list(families.values())
+
+
+def org_font_families(org) -> list[dict]:
+    """Uploaded fonts for ``org``, grouped by family (for the settings UI)."""
+    return font_families(org)
+
+
+def user_font_families(user) -> list[dict]:
+    """A member's personal uploaded fonts, grouped by family."""
+    return font_families(user=user)
