@@ -45,14 +45,15 @@ class BenchmarkDataTests(SimpleTestCase):
     def test_missing_models(self):
         # A model the source has not measured is unranked, never shown with
         # its retired predecessor's score.
-        # LMArena does not list GPT-6.3 Astra yet (released 2026-12-11).
-        self.assertEqual(missing_models(BENCHMARK_ARENA_BUSINESS), ["openai/gpt-6.3-astra"])
+        # LMArena does not list GPT-6.3 Astra yet (released 2026-12-11), and
+        # rates Neon and Hydrogen only at xHigh, a level we do not offer.
+        self.assertEqual(
+            missing_models(BENCHMARK_ARENA_BUSINESS),
+            ["openai/gpt-6.3-astra", "gemini/gemini-4-neon", "gemini/gemini-4-hydrogen"],
+        )
         self.assertEqual(
             missing_models(BENCHMARK_GDPVAL),
-            [
-                "openai/gpt-6.3-astra", "openai/gpt-6.2-sol",
-                "gemini/gemini-4-neon", "gemini/gemini-4-hydrogen",
-            ],
+            ["openai/gpt-6.3-astra", "gemini/gemini-4-neon", "gemini/gemini-4-hydrogen"],
         )
         self.assertEqual(missing_models(BENCHMARK_GDP_PDF), [])
         self.assertEqual(missing_models(BENCHMARK_OMNISCIENCE), [])
@@ -132,19 +133,21 @@ class BenchmarkDataTests(SimpleTestCase):
         )
 
     def test_gpt_6_2_sol_scores(self):
-        # AA has GDP.pdf, Omniscience and the 100K timing at every effort;
-        # LMArena rates the max run. No GDPval or LiveBench IF.
+        # AA has GDP.pdf, Omniscience and the 100K timing at every effort and
+        # GDPval for the max run only (since 2026-12); LMArena rates the max
+        # run. No LiveBench IF.
         model = "openai/gpt-6.2-sol"
         efforts = ["low", "medium", "high", "xhigh", "max"]
         for key in (BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE, BENCHMARK_RESPONSE_TIME):
             with self.subTest(key=key):
                 self.assertEqual([s.effort for s in get_scores(key, model)], efforts)
+        arena = get_scores(BENCHMARK_ARENA_BUSINESS, model)
+        self.assertEqual([(s.effort, s.score, s.ci) for s in arena], [("max", 1454, 20)])
+        self.assertIn("923 votes", arena[0].note)
         self.assertEqual(
-            [s.effort for s in get_scores(BENCHMARK_ARENA_BUSINESS, model)], ["max"],
+            [(s.effort, s.score) for s in get_scores(BENCHMARK_GDPVAL, model)], [("max", 1549)],
         )
-        for key in (BENCHMARK_GDPVAL, BENCHMARK_LIVEBENCH_IF):
-            with self.subTest(key=key):
-                self.assertEqual(get_scores(key, model), [])
+        self.assertEqual(get_scores(BENCHMARK_LIVEBENCH_IF, model), [])
         omni = {s.effort: s.score for s in get_scores(BENCHMARK_OMNISCIENCE, model)}
         self.assertEqual(omni["max"], 55.4)
 
@@ -161,9 +164,9 @@ class BenchmarkDataTests(SimpleTestCase):
             BENCHMARK_GDPVAL: [("high", 1733)],
             BENCHMARK_GDP_PDF: [("low", 28.6), ("medium", 29.6), ("high", 28.4)],
             BENCHMARK_OMNISCIENCE: [("low", 19.8), ("medium", 4.2), ("high", 11.4)],
-            BENCHMARK_ARENA_BUSINESS: [("high", 1513)],
+            BENCHMARK_ARENA_BUSINESS: [("high", 1511)],
             BENCHMARK_LIVEBENCH_IF: [],
-            BENCHMARK_RESPONSE_TIME: [("low", 5.6), ("medium", 54.0), ("high", 118.1)],
+            BENCHMARK_RESPONSE_TIME: [("low", 4.2), ("medium", 52.4), ("high", 148.5)],
         }
         for key, rows in expected.items():
             with self.subTest(key=key):
@@ -172,13 +175,14 @@ class BenchmarkDataTests(SimpleTestCase):
 
     def test_gemini_4_hydrogen_scores(self):
         model = "gemini/gemini-4-hydrogen"
-        # Real Hydrogen numbers where the source has them (AA's xhigh run is
-        # a level we do not offer, so it has no row); nothing elsewhere.
+        # Real Hydrogen numbers where the source has them (AA's and LMArena's
+        # xhigh runs are a level we do not offer, so they have no row);
+        # nothing elsewhere.
         expected = {
             BENCHMARK_GDP_PDF: [("low", 28.2), ("medium", 32.8), ("high", 30.0)],
             BENCHMARK_OMNISCIENCE: [("low", 18.8), ("medium", 12.5), ("high", 8.7)],
-            BENCHMARK_ARENA_BUSINESS: [("high", 1471)],
-            BENCHMARK_RESPONSE_TIME: [("low", 11.2), ("medium", 32.2), ("high", 46.3)],
+            BENCHMARK_ARENA_BUSINESS: [],
+            BENCHMARK_RESPONSE_TIME: [("low", 11.2), ("medium", 23.7), ("high", 30.4)],
             BENCHMARK_GDPVAL: [],
             BENCHMARK_LIVEBENCH_IF: [],
         }
@@ -195,13 +199,13 @@ class BenchmarkDataTests(SimpleTestCase):
     def test_gemini_4_neon_scores(self):
         model = "gemini/gemini-4-neon"
         # AA runs Neon at low, medium and high (its unsuffixed slug is xhigh,
-        # a level we do not offer, so it has no row); LMArena at high. No
-        # GDPval yet, and LiveBench IF predates it.
+        # a level we do not offer, so it has no row); LMArena only at xHigh,
+        # so no row there either. No GDPval yet, and LiveBench IF predates it.
         expected = {
             BENCHMARK_GDP_PDF: [("low", 31.4), ("medium", 32.8), ("high", 33.4)],
             BENCHMARK_OMNISCIENCE: [("low", 18.8), ("medium", 16.2), ("high", 13.9)],
-            BENCHMARK_ARENA_BUSINESS: [("high", 1484)],
-            BENCHMARK_RESPONSE_TIME: [("low", 23.5), ("medium", 28.3), ("high", 77.5)],
+            BENCHMARK_ARENA_BUSINESS: [],
+            BENCHMARK_RESPONSE_TIME: [("low", 22.8), ("medium", 32.3), ("high", 45.3)],
             BENCHMARK_GDPVAL: [],
             BENCHMARK_LIVEBENCH_IF: [],
         }
@@ -217,12 +221,12 @@ class BenchmarkDataTests(SimpleTestCase):
                 rows = get_scores(key, "anthropic/claude-fable-5-2")
                 self.assertEqual([s.effort for s in rows], efforts)
         gdpval = {s.effort: s.score for s in get_scores(BENCHMARK_GDPVAL, "anthropic/claude-fable-5-2")}
-        self.assertEqual(gdpval["max"], 1831)
+        self.assertEqual(gdpval["max"], 1833)
         speed = get_scores(BENCHMARK_RESPONSE_TIME, "anthropic/claude-fable-5-2")
         self.assertEqual([s.effort for s in speed], efforts)
-        # LMArena rates the max run since 2026-11-20.
+        # LMArena rates the max run; past 1,000 votes, so no longer preliminary.
         arena = get_scores(BENCHMARK_ARENA_BUSINESS, "anthropic/claude-fable-5-2")
-        self.assertEqual([(s.effort, s.score) for s in arena], [("max", 1478)])
+        self.assertEqual([(s.effort, s.score, s.note) for s in arena], [("max", 1480, None)])
         # Not measured on LiveBench IF: no row, not Fable 5.1's.
         self.assertEqual(get_scores(BENCHMARK_LIVEBENCH_IF, "anthropic/claude-fable-5-2"), [])
 
@@ -262,7 +266,7 @@ class BenchmarkDataTests(SimpleTestCase):
         gdpval = {s.effort: s.score for s in get_scores(BENCHMARK_GDPVAL, "openai/gpt-6.1-terra")}
         self.assertEqual(gdpval["max"], 1476)
         arena = get_scores(BENCHMARK_ARENA_BUSINESS, "openai/gpt-6.1-terra")
-        self.assertEqual([(s.effort, s.score) for s in arena], [("max", 1462)])
+        self.assertEqual([(s.effort, s.score) for s in arena], [("max", 1459)])
         # Not rated on LiveBench IF: no row, not GPT-5.6 Terra's.
         self.assertEqual(get_scores(BENCHMARK_LIVEBENCH_IF, "openai/gpt-6.1-terra"), [])
 
