@@ -205,7 +205,7 @@ class RequestTimeoutTests(SimpleTestCase):
         mock_init.side_effect = lambda *a, **kw: MagicMock()
         create_chat_model("gemini-3.1-pro-preview")
         self.assertEqual(mock_init.call_args[1]["timeout"], 600)
-        create_chat_model("gemini/gemini-4-argon")
+        create_chat_model("gemini/gemini-4-neon")
         self.assertEqual(mock_init.call_args[1]["timeout"], 600)
         create_chat_model("gemini/gemini-4-hydrogen")
         self.assertEqual(mock_init.call_args[1]["timeout"], 300)
@@ -238,9 +238,9 @@ class RequestTimeoutTests(SimpleTestCase):
         from llm.core.model_factory import create_chat_model, create_variant_client
 
         mock_init.side_effect = lambda *a, **kw: MagicMock()
-        create_chat_model("gemini/gemini-4-argon")
+        create_chat_model("gemini/gemini-4-neon")
         self.assertEqual(mock_init.call_args[1]["max_retries"], 2)
-        create_variant_client("gemini-4-argon", "google_genai", thinking_level="high")
+        create_variant_client("gemini-4-neon", "google_genai", thinking_level="high")
         self.assertEqual(mock_init.call_args[1]["max_retries"], 2)
         create_chat_model("gpt-5-mini")
         self.assertEqual(mock_init.call_args[1]["max_retries"], 2)
@@ -248,7 +248,7 @@ class RequestTimeoutTests(SimpleTestCase):
     def test_request_timeout_for_model(self):
         from llm.core.model_factory import request_timeout_for_model
 
-        self.assertEqual(request_timeout_for_model("gemini/gemini-4-argon"), 600)
+        self.assertEqual(request_timeout_for_model("gemini/gemini-4-neon"), 600)
         self.assertEqual(request_timeout_for_model("gemini/gemini-3.1-pro-preview"), 600)
         self.assertEqual(request_timeout_for_model("gemini/gemini-4-hydrogen"), 300)
         # Retired Flash generations forward to Hydrogen.

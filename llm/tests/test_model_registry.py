@@ -34,7 +34,6 @@ EXPECTED_IDS = [
     "anthropic/claude-sonnet-5-5",
     "anthropic/claude-haiku-5-5",
     "gemini/gemini-4-carbon",
-    "gemini/gemini-4-argon",
     "gemini/gemini-4-neon",
     "gemini/gemini-3.1-pro-preview",
     "gemini/gemini-4-hydrogen",
@@ -80,7 +79,6 @@ class RegistryTests(SimpleTestCase):
             "anthropic/claude-sonnet-5-5": (("low", "medium", "high", "xhigh", "max"), "high"),
             "anthropic/claude-haiku-5-5": (("off", "low", "medium", "high", "xhigh", "max"), "medium"),
             "gemini/gemini-4-carbon": (("low", "medium", "high"), "medium"),
-            "gemini/gemini-4-argon": (("low", "medium", "high"), "medium"),
             "gemini/gemini-4-neon": (("low", "medium", "high"), "high"),
             "gemini/gemini-3.1-pro-preview": (("low", "medium", "high"), "high"),
             # Google also offers "xhigh"; the pinned SDK cannot send it yet.
@@ -195,27 +193,15 @@ class RegistryTests(SimpleTestCase):
         self.assertIsNone(info.long_context_threshold)
         self.assertNotIn("gemini/gemini-4-neon", MODEL_REPLACEMENTS.values())
 
-    def test_gemini_4_argon_metadata(self):
-        info = get_model_info("gemini/gemini-4-argon")
-        self.assertEqual(info.api_model, "gemini-4-argon")
-        self.assertEqual(info.provider, "google_genai")
-        # One flagship per vendor: Carbon holds Google's.
-        self.assertEqual(info.stars, 4)
-        self.assertFalse(info.flagship)
-        # Unified 1M input+output window; 64K output per request.
-        self.assertEqual(info.context_window, 1_048_576)
-        self.assertEqual(info.max_output_tokens, 65_536)
-        self.assertEqual(info.input_price, Decimal("2.00"))
-        self.assertEqual(info.cached_input_price, Decimal("0.10"))
-        self.assertEqual(info.output_price, Decimal("10.00"))
-        self.assertIsNone(info.cache_write_price)
-        self.assertIsNone(info.long_context_threshold)
-        # Introductory pricing doubles on 2026-12-01.
-        (change,) = info.price_changes
-        self.assertEqual(change.starts_on, date(2026, 12, 1))
-        self.assertEqual(change.input_price, Decimal("4.00"))
-        self.assertEqual(change.cached_input_price, Decimal("0.20"))
-        self.assertEqual(change.output_price, Decimal("20.00"))
+    def test_gemini_4_argon_forwards_to_carbon(self):
+        # Google shut Argon down on 2026-12-15 and routes its requests to
+        # Carbon, so stored choices resolve there.
+        self.assertNotIn("gemini/gemini-4-argon", get_registered_model_ids())
+        self.assertEqual(canonical_model_id("gemini/gemini-4-argon"), "gemini/gemini-4-carbon")
+        self.assertEqual(canonical_model_id("gemini-4-argon"), "gemini/gemini-4-carbon")
+        self.assertEqual(
+            get_model_info("gemini/gemini-4-argon"), get_model_info("gemini/gemini-4-carbon"),
+        )
 
     def test_gemini_4_carbon_metadata(self):
         info = get_model_info("gemini/gemini-4-carbon")
@@ -285,6 +271,7 @@ class ReplacementTests(SimpleTestCase):
             "anthropic/claude-fable-5-1": "anthropic/claude-fable-5-2",
             "gemini/gemini-3.7-flash": "gemini/gemini-4-hydrogen",
             "gemini/gemini-3.8-flash": "gemini/gemini-4-hydrogen",
+            "gemini/gemini-4-argon": "gemini/gemini-4-carbon",
             "gemini/gemini-3.1-flash-lite": "gemini/gemini-3.5-flash-lite",
         }
         self.assertEqual(set(expected), set(MODEL_REPLACEMENTS))
@@ -387,7 +374,6 @@ class TierTests(SimpleTestCase):
             [
                 "openai/gpt-6.2-sol",
                 "anthropic/claude-opus-5-5",
-                "gemini/gemini-4-argon",
                 "gemini/gemini-4-neon",
             ],
         )
@@ -421,8 +407,8 @@ class TierTests(SimpleTestCase):
         self.assertFalse(model_fits_slot("anthropic/claude-haiku-5-5", "primary"))
         # Haiku 5.5 displays at its >100K band ($0.50 input), so it isn't cheap.
         self.assertFalse(model_fits_slot("anthropic/claude-haiku-5-5", "cheap"))
-        self.assertTrue(model_fits_slot("gemini/gemini-4-argon", "primary"))
-        self.assertFalse(model_fits_slot("gemini/gemini-4-argon", "cheap"))
+        self.assertTrue(model_fits_slot("gemini/gemini-4-neon", "primary"))
+        self.assertFalse(model_fits_slot("gemini/gemini-4-neon", "cheap"))
 
     def test_get_models_for_slot_canonicalizes_filter(self):
         allowed = ["openai/gpt-5.4-nano", "openai/gpt-5.4"]

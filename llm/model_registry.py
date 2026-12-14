@@ -346,50 +346,18 @@ _MODELS: dict[str, ModelInfo] = {
     "gemini/gemini-4-carbon": ModelInfo(
         display_name="Gemini 4 Carbon", provider="google_genai",
         api_model="gemini-4-carbon", stars=5, flagship=True,
-        # Same request schema as Argon: no off/minimal, provider default medium,
-        # one 1M window shared by input and output.
+        # No off/minimal, provider default medium, one 1M window shared by
+        # input and output.
         reasoning_levels=("low", "medium", "high"), default_reasoning_level="medium",
         input_modalities=_MULTIMODAL, context_window=1_048_576,
         max_output_tokens=65_536,
-        # Carbon thinks longer per turn than Argon; Google's guidance is a
-        # client timeout of at least 15 minutes.
+        # Carbon thinks long per turn; Google's guidance is a client timeout
+        # of at least 15 minutes.
         request_timeout_seconds=900,
         warning=ModelWarning(
             summary="Gemini 4 Carbon can be slow",
             detail=(
                 "Gemini 4 Carbon has sometimes been very slow to reply in Wilfred. Large "
-                "requests regularly take 5–10 minutes, so we allow up to 10 minutes "
-                "before timing out. If you find yourself waiting too long, or it times "
-                "out repeatedly, consider switching to another model."
-            ),
-            icon="clock",
-        ),
-        # Introductory pricing through 2026-11-30; no long-context band.
-        input_price=Decimal("2.00"), cached_input_price=Decimal("0.10"),
-        output_price=Decimal("10.00"),
-        price_changes=(PriceChange(
-            starts_on=date(2026, 12, 1), input_price=Decimal("4.00"),
-            cached_input_price=Decimal("0.20"), cache_write_price=None,
-            cache_write_1h_price=None, output_price=Decimal("20.00"),
-        ),),
-    ),
-    "gemini/gemini-4-argon": ModelInfo(
-        display_name="Gemini 4 Argon", provider="google_genai",
-        # One flagship per vendor: Carbon is Google's. Argon stays beside it
-        # at 4 stars.
-        api_model="gemini-4-argon", stars=4,
-        # No off/minimal; provider default is medium. The 1M window is shared
-        # by input and output.
-        reasoning_levels=("low", "medium", "high"), default_reasoning_level="medium",
-        input_modalities=_MULTIMODAL, context_window=1_048_576,
-        max_output_tokens=65_536,
-        # Requests of 150-200k tokens average ~400 s per round in prod; 300 s cut
-        # off 10 of 132 turns in the 14 days to 2026-10-29 (WILFRED-9M).
-        request_timeout_seconds=600,
-        warning=ModelWarning(
-            summary="Gemini 4 Argon can be slow",
-            detail=(
-                "Gemini 4 Argon has sometimes been very slow to reply in Wilfred. Large "
                 "requests regularly take 5–10 minutes, so we allow up to 10 minutes "
                 "before timing out. If you find yourself waiting too long, or it times "
                 "out repeatedly, consider switching to another model."
@@ -415,7 +383,9 @@ _MODELS: dict[str, ModelInfo] = {
         reasoning_levels=("low", "medium", "high"), default_reasoning_level="high",
         input_modalities=_MULTIMODAL, context_window=1_048_576,
         max_output_tokens=65_536,
-        request_timeout_seconds=600,  # same class as Argon until we have our own timings
+        # Gemini 4 requests of 150-200k tokens averaged ~400 s per round in prod
+        # (measured on Argon, WILFRED-9M); kept until we have Neon's own timings.
+        request_timeout_seconds=600,
         # Flat across the 1M window; implicit caching only (no cache writes).
         # Paid tier only.
         input_price=Decimal("3.00"), cached_input_price=Decimal("0.15"),
@@ -426,7 +396,7 @@ _MODELS: dict[str, ModelInfo] = {
         api_model="gemini-3.1-pro-preview", stars=3,
         reasoning_levels=("low", "medium", "high"), default_reasoning_level="high",
         input_modalities=_MULTIMODAL, context_window=1_048_576,
-        request_timeout_seconds=600,  # same class as Argon (WILFRED-9M)
+        request_timeout_seconds=600,  # long thinking on big requests (WILFRED-9M)
         max_output_tokens=65_536, input_price=Decimal("2.00"),
         cached_input_price=Decimal("0.20"), output_price=Decimal("12.00"),
         long_context_threshold=200_000,
@@ -469,9 +439,9 @@ _MODELS: dict[str, ModelInfo] = {
 # model, delete its own row here.
 #
 # One live model per line: when a newer generation of the SAME line ships
-# (Fable 5.1 → 5.2, GPT-6 Sol → 6.1 Sol, Gemini 3.8 Flash → Gemini 4 Hydrogen:
-# the vendor's named upgrade counts, whatever the line is now called), the older
-# one is retired and forwarded.
+# (Fable 5.1 → 5.2, GPT-6 Sol → 6.1 Sol, Gemini 3.8 Flash → Gemini 4 Hydrogen,
+# Gemini 4 Argon → Carbon: the vendor's named upgrade counts, whatever the line
+# is now called), the older one is retired and forwarded.
 # A different line is never a successor (Gemini 3.1 Pro stays next to Gemini 4;
 # Sonnet never forwards to Opus).
 #
@@ -503,6 +473,8 @@ MODEL_REPLACEMENTS: dict[str, str] = {
     "gemini/gemini-3.5-flash": "gemini/gemini-3.7-flash",
     "gemini/gemini-3.7-flash": "gemini/gemini-3.8-flash",
     "gemini/gemini-3.8-flash": "gemini/gemini-4-hydrogen",
+    # Shut down by Google on 2026-12-15; its requests route to Carbon.
+    "gemini/gemini-4-argon": "gemini/gemini-4-carbon",
     "gemini/gemini-3.1-flash-lite": "gemini/gemini-3.5-flash-lite",
 }
 

@@ -130,7 +130,7 @@ For deploy details, config vars, rollback, and ops, see `RUNBOOK.md`.
 
 `llm/model_registry.py` keeps **one live model per line**: when a newer generation of the same
 line ships (Fable 5.1 → 5.2, GPT-6 Sol → 6.1 Sol; a renamed line counts when the vendor names it
-the upgrade: Gemini 3.8 Flash → Gemini 4 Hydrogen) the older entry is deleted from `_MODELS` and
+the upgrade: Gemini 3.8 Flash → Gemini 4 Hydrogen, Gemini 4 Argon → Carbon) the older entry is deleted from `_MODELS` and
 forwarded with a `MODEL_REPLACEMENTS` row (rows are never repointed; chains resolve). A different
 line is never a successor (Gemini 3.1 Pro stays beside Gemini 4). **One flagship per vendor**:
 exactly one model per provider has `flagship=True` and 5 stars (Astra, Fable, Carbon); a new top

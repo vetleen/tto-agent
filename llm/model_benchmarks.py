@@ -90,9 +90,8 @@ def _row(model_id, effort, score, source_label, ci=None, note=None):
 # model is added. Unsuffixed OpenAI/Anthropic slugs are the max-effort runs;
 # unsuffixed Gemini slugs are "high", except gemini-4-hydrogen and
 # gemini-4-neon, which are the xhigh runs (a level we do not offer yet, so
-# they have no row). AA runs Gemini 4 Argon at medium and high, and has a
-# GDPval score for Carbon at high only and none for Hydrogen or Neon yet
-# (still null on 2026-11-22).
+# they have no row). AA has a GDPval score for Carbon at high only and none
+# for Hydrogen or Neon yet (still null on 2026-11-22).
 _AA_SCORES = {
     BENCHMARK_GDPVAL: (
         _row("openai/gpt-6.1-terra", "none", 1286, "gpt-6-1-terra-non-reasoning"),
@@ -128,8 +127,6 @@ _AA_SCORES = {
         _row("anthropic/claude-haiku-5-5", "xhigh", 1523, "claude-haiku-5-5-xhigh"),
         _row("anthropic/claude-haiku-5-5", "max", 1629, "claude-haiku-5-5"),
         _row("gemini/gemini-4-carbon", "high", 1733, "gemini-4-carbon"),
-        _row("gemini/gemini-4-argon", "medium", 1578, "gemini-4-argon-medium"),
-        _row("gemini/gemini-4-argon", "high", 1634, "gemini-4-argon"),
         _row("gemini/gemini-3.1-pro-preview", None, 799, "gemini-3-1-pro-preview"),
         _row("gemini/gemini-3.5-flash-lite", None, 994, "gemini-3-5-flash-lite"),
     ),
@@ -179,8 +176,6 @@ _AA_SCORES = {
         _row("gemini/gemini-4-carbon", "low", 28.6, "gemini-4-carbon-low"),
         _row("gemini/gemini-4-carbon", "medium", 29.6, "gemini-4-carbon-medium"),
         _row("gemini/gemini-4-carbon", "high", 28.4, "gemini-4-carbon"),
-        _row("gemini/gemini-4-argon", "medium", 25.6, "gemini-4-argon-medium"),
-        _row("gemini/gemini-4-argon", "high", 21.8, "gemini-4-argon"),
         _row("gemini/gemini-4-neon", "low", 31.4, "gemini-4-neon-low"),
         _row("gemini/gemini-4-neon", "medium", 32.8, "gemini-4-neon-medium"),
         _row("gemini/gemini-4-neon", "high", 33.4, "gemini-4-neon-high"),
@@ -236,8 +231,6 @@ _AA_SCORES = {
         _row("gemini/gemini-4-carbon", "low", 19.8, "gemini-4-carbon-low"),
         _row("gemini/gemini-4-carbon", "medium", 4.2, "gemini-4-carbon-medium"),
         _row("gemini/gemini-4-carbon", "high", 11.4, "gemini-4-carbon"),
-        _row("gemini/gemini-4-argon", "medium", 15.4, "gemini-4-argon-medium"),
-        _row("gemini/gemini-4-argon", "high", 4.3, "gemini-4-argon"),
         _row("gemini/gemini-4-neon", "low", 18.8, "gemini-4-neon-low"),
         _row("gemini/gemini-4-neon", "medium", 16.2, "gemini-4-neon-medium"),
         _row("gemini/gemini-4-neon", "high", 13.9, "gemini-4-neon-high"),
@@ -277,7 +270,6 @@ _ARENA_SCORES = (
         "gemini/gemini-4-carbon", "high", 1513, "gemini-4-carbon-high", ci=23,
         note="Preliminary: only 710 votes so far.",
     ),
-    _row("gemini/gemini-4-argon", "high", 1514, "gemini-4-argon-high", ci=10),
     _row(
         "gemini/gemini-4-neon", "high", 1484, "gemini-4-neon-high", ci=20,
         note="Preliminary: only 891 votes so far.",
@@ -364,8 +356,6 @@ _RESPONSE_TIME_SCORES = (
     _row("gemini/gemini-4-carbon", "low", 5.6, "gemini-4-carbon-low"),
     _row("gemini/gemini-4-carbon", "medium", 54.0, "gemini-4-carbon-medium"),
     _row("gemini/gemini-4-carbon", "high", 118.1, "gemini-4-carbon"),
-    _row("gemini/gemini-4-argon", "medium", 7.1, "gemini-4-argon-medium"),
-    _row("gemini/gemini-4-argon", "high", 82.1, "gemini-4-argon"),
     _row("gemini/gemini-4-neon", "low", 23.5, "gemini-4-neon-low"),
     _row("gemini/gemini-4-neon", "medium", 28.3, "gemini-4-neon-medium"),
     _row("gemini/gemini-4-neon", "high", 77.5, "gemini-4-neon-high"),

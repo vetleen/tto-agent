@@ -32,7 +32,7 @@ OPUS = "anthropic/claude-opus-5-5"
 SONNET = "anthropic/claude-sonnet-5-5"
 LUNA = "openai/gpt-6-luna"
 SOL = "openai/gpt-6-sol"
-ARGON = "gemini/gemini-4-argon"
+NEON = "gemini/gemini-4-neon"
 HAIKU = "anthropic/claude-haiku-5-5"
 
 TTLS = {"anthropic": 3600, "openai": 1800, "google_genai": 300}
@@ -45,7 +45,7 @@ def _prefs(**feature_models):
         feature_models=models,
         feature_reasoning={},
         medium_model=SONNET,
-        allowed_models=[OPUS, SONNET, LUNA, SOL, ARGON, HAIKU],
+        allowed_models=[OPUS, SONNET, LUNA, SOL, NEON, HAIKU],
     )
 
 
@@ -108,8 +108,8 @@ class CacheWarmthTests(SimpleTestCase):
         self.assertFalse(self._warm(self._state(OPUS, 61), OPUS))
         self.assertTrue(self._warm(self._state(SOL, 29), SOL))
         self.assertFalse(self._warm(self._state(SOL, 31), SOL))
-        self.assertTrue(self._warm(self._state(ARGON, 4), ARGON))
-        self.assertFalse(self._warm(self._state(ARGON, 6), ARGON))
+        self.assertTrue(self._warm(self._state(NEON, 4), NEON))
+        self.assertFalse(self._warm(self._state(NEON, 6), NEON))
 
     def test_summarise_since_last_turn_is_a_boundary(self):
         state = self._state(OPUS, 1)

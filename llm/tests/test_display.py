@@ -137,10 +137,10 @@ class PickerRatingTests(SimpleTestCase):
             "openai/gpt-6.1-terra": 2,
             "openai/gpt-6.2-sol": 3,
             "gemini/gemini-3.1-pro-preview": 3,
-            "gemini/gemini-4-argon": 3,
             "gemini/gemini-4-neon": 3,
-            "gemini/gemini-4-carbon": 3,
             "anthropic/claude-sonnet-5-5": 3,
+            # $4/$20 since its introductory price ended on 2026-11-30.
+            "gemini/gemini-4-carbon": 4,
             "anthropic/claude-opus-5-5": 4,
             # $8/$40 lands one bucket below what $10/$50 (GPT-6 Astra) rated.
             "anthropic/claude-fable-5-2": 4,
@@ -206,8 +206,9 @@ class PickerRatingTests(SimpleTestCase):
         self.assertEqual(get_capability_level("openai/gpt-6.2-astra"), 5)
         self.assertEqual(get_capability_level("anthropic/claude-fable-5-2"), 5)
         self.assertEqual(get_capability_level("gemini/gemini-4-carbon"), 5)
-        self.assertEqual(get_capability_level("gemini/gemini-4-argon"), 4)
         self.assertEqual(get_capability_level("gemini/gemini-4-neon"), 4)
+        # Retired Argon rates as Carbon.
+        self.assertEqual(get_capability_level("gemini/gemini-4-argon"), 5)
         self.assertEqual(get_capability_level("gemini/gemini-3.1-pro-preview"), 3)
         self.assertEqual(get_capability_level("gemini/gemini-4-hydrogen"), 3)
         # Retired IDs rate as their replacement.
@@ -238,7 +239,7 @@ class PickerRatingTests(SimpleTestCase):
         )
         self.assertEqual(
             get_model_meta_tooltip("gemini/gemini-4-carbon"),
-            "Flagship · $10 / 1M output tokens",
+            "Flagship · $20 / 1M output tokens",
         )
         # Label follows the manual 4-star rating, not the price tier.
         self.assertEqual(
@@ -267,20 +268,13 @@ class PickerRatingTests(SimpleTestCase):
 
 
 class ModelWarningTests(SimpleTestCase):
-    def test_argon_carries_its_slowness_warning(self):
-        warning = get_model_warning("gemini/gemini-4-argon")
-        self.assertEqual(warning["summary"], "Gemini 4 Argon can be slow")
-        self.assertIn("10 minutes", warning["detail"])
-        self.assertEqual(warning["icon"], "clock")
-
     def test_carbon_carries_its_slowness_warning(self):
         warning = get_model_warning("gemini/gemini-4-carbon")
         self.assertEqual(warning["summary"], "Gemini 4 Carbon can be slow")
-        self.assertEqual(
-            warning["detail"],
-            get_model_warning("gemini/gemini-4-argon")["detail"].replace("Argon", "Carbon"),
-        )
+        self.assertIn("10 minutes", warning["detail"])
         self.assertEqual(warning["icon"], "clock")
+        # A stored Argon choice shows Carbon's warning.
+        self.assertEqual(get_model_warning("gemini/gemini-4-argon"), warning)
 
     def test_detail_is_optional(self):
         info = ModelInfo("X", "openai", "x", warning=ModelWarning(summary="Heads up"))

@@ -233,10 +233,10 @@ class CostTests(SimpleTestCase):
 
     def test_dated_cost(self):
         promo = calculate_cost(
-            "gemini-4-argon", 1_000_000, 1_000_000, as_of=date(2026, 11, 30)
+            "gemini-4-carbon", 1_000_000, 1_000_000, as_of=date(2026, 11, 30)
         )
         standard = calculate_cost(
-            "gemini-4-argon", 1_000_000, 1_000_000, as_of=date(2026, 12, 1)
+            "gemini-4-carbon", 1_000_000, 1_000_000, as_of=date(2026, 12, 1)
         )
         self.assertEqual(promo, Decimal("12"))
         self.assertEqual(standard, Decimal("24"))

@@ -103,7 +103,7 @@ class BenchmarkDataTests(SimpleTestCase):
             [
                 "openai/gpt-6.2-astra", "openai/gpt-6.2-sol",
                 "openai/gpt-6.1-terra", "anthropic/claude-fable-5-2",
-                "gemini/gemini-4-carbon", "gemini/gemini-4-argon", "gemini/gemini-4-neon",
+                "gemini/gemini-4-carbon", "gemini/gemini-4-neon",
                 "gemini/gemini-4-hydrogen",
             ],
         )
@@ -207,20 +207,17 @@ class BenchmarkDataTests(SimpleTestCase):
         # Not measured on LiveBench IF: no row, not Fable 5.1's.
         self.assertEqual(get_scores(BENCHMARK_LIVEBENCH_IF, "anthropic/claude-fable-5-2"), [])
 
-    def test_gemini_4_argon_scores(self):
-        # AA runs Argon at medium and high (medium since 2026-11-13, its 100K
-        # timing since 2026-11-17); LMArena only at high.
-        expected = {
-            BENCHMARK_GDPVAL: [("medium", 1578), ("high", 1634)],
-            BENCHMARK_GDP_PDF: [("medium", 25.6), ("high", 21.8)],
-            BENCHMARK_OMNISCIENCE: [("medium", 15.4), ("high", 4.3)],
-            BENCHMARK_ARENA_BUSINESS: [("high", 1514)],
-            BENCHMARK_RESPONSE_TIME: [("medium", 7.1), ("high", 82.1)],
-        }
-        for key, scores in expected.items():
+    def test_retired_argon_has_no_rows_of_its_own(self):
+        # Argon's rows were deleted with the model; its ID reads Carbon's.
+        for key, bench in BENCHMARKS.items():
             with self.subTest(key=key):
-                rows = get_scores(key, "gemini/gemini-4-argon")
-                self.assertEqual([(s.effort, s.score) for s in rows], scores)
+                self.assertNotIn("gemini/gemini-4-argon", {s.model_id for s in bench.scores})
+                for s in bench.scores:
+                    self.assertNotIn("argon", s.source_label)
+                self.assertEqual(
+                    get_scores(key, "gemini/gemini-4-argon"),
+                    get_scores(key, "gemini/gemini-4-carbon"),
+                )
 
     def test_haiku_5_5_scores(self):
         # Every effort level on AA; LiveBench lists only xhigh and max.

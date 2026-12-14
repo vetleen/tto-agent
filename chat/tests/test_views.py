@@ -654,17 +654,17 @@ class ChatHomeModelChoicesTests(TestCase):
         from llm.display import get_model_warning
 
         mock_preferences.return_value = ResolvedPreferences(
-            top_model="gemini/gemini-4-argon",
+            top_model="gemini/gemini-4-carbon",
             medium_model="openai/gpt-6-luna",
             cheap_model="openai/gpt-6-luna",
-            allowed_models=["gemini/gemini-4-argon", "openai/gpt-6-luna"],
+            allowed_models=["gemini/gemini-4-carbon", "openai/gpt-6-luna"],
         )
         response = self.client.get(reverse("chat_home"))
         choices = {m["id"]: m for m in json.loads(response.context["model_choices_json"])}
         self.assertEqual(
-            choices["gemini/gemini-4-argon"]["warning"], get_model_warning("gemini/gemini-4-argon"),
+            choices["gemini/gemini-4-carbon"]["warning"], get_model_warning("gemini/gemini-4-carbon"),
         )
-        self.assertEqual(choices["gemini/gemini-4-argon"]["warning"]["icon"], "clock")
+        self.assertEqual(choices["gemini/gemini-4-carbon"]["warning"]["icon"], "clock")
         self.assertIsNone(choices["openai/gpt-6-luna"]["warning"])
         self.assertContains(response, 'id="model-warning"')
         self.assertContains(response, 'id="model-warning-more"')

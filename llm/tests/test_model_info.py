@@ -45,9 +45,9 @@ class GetHistoryBudgetTests(TestCase):
 
     def test_reserves_output_and_overhead_no_cap(self):
         # No max_context_tokens → aim is the full window: window − 32k − 8k − 24k.
-        window = get_context_window("gemini/gemini-4-argon")
+        window = get_context_window("gemini/gemini-4-neon")
         self.assertEqual(
-            get_history_budget("gemini/gemini-4-argon"), window - _OUT - 8_000 - 24_000
+            get_history_budget("gemini/gemini-4-neon"), window - _OUT - 8_000 - 24_000
         )
 
     def test_setting_is_the_aim(self):
