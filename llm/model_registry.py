@@ -207,12 +207,16 @@ _MULTIMODAL = ("text", "image", "pdf")
 # model without putting retired models back into the allow-list.
 _MODELS: dict[str, ModelInfo] = {
     # OpenAI
-    "openai/gpt-6.2-astra": ModelInfo(
-        display_name="GPT-6.2 Astra", provider="openai", api_model="gpt-6.2-astra",
+    "openai/gpt-6.3-astra": ModelInfo(
+        display_name="GPT-6.3 Astra", provider="openai", api_model="gpt-6.3-astra",
         stars=5, flagship=True,
-        # No "none" (or "minimal") effort, unlike the GPT-5.6 family. OpenAI
-        # states no default for 6.2 and recommends starting at medium. Cache
-        # reads are 0.05x input (GPT-6 Astra: 0.1x).
+        # Released 2026-12-11 as the upgrade from GPT-6.2 Astra: same prices,
+        # window, output cap and effort levels (only the model string changes;
+        # it drops Pro mode and the Ultrafast tier, which we never sent). No
+        # "none" (or "minimal") effort, unlike the GPT-5.6 family. OpenAI
+        # states no default and we keep 6.2's medium. Cache reads are 0.05x
+        # input (GPT-6 Astra: 0.1x). It also accepts audio input, which we do
+        # not send.
         reasoning_levels=("low", "medium", "high", "xhigh", "max"),
         default_reasoning_level="medium",
         uses_responses_api=True, input_modalities=_MULTIMODAL,
@@ -458,6 +462,7 @@ MODEL_REPLACEMENTS: dict[str, str] = {
     "openai/gpt-6-sol": "openai/gpt-6.1-sol",
     "openai/gpt-6.1-sol": "openai/gpt-6.2-sol",
     "openai/gpt-6-astra": "openai/gpt-6.2-astra",
+    "openai/gpt-6.2-astra": "openai/gpt-6.3-astra",
     "openai/gpt-5.6-terra": "openai/gpt-6.1-terra",
     # OpenAI's small tier: Luna is cheaper per token than Nano was.
     "openai/gpt-5.4-nano": "openai/gpt-6-luna",

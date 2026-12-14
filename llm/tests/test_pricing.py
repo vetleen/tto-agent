@@ -11,12 +11,15 @@ from llm.service.pricing import calculate_cost, get_display_pricing, get_model_p
 class PricingLookupTests(SimpleTestCase):
     def test_openai_prices(self):
         self.assertEqual(
-            get_model_pricing("openai/gpt-6.2-astra"),
+            get_model_pricing("openai/gpt-6.3-astra"),
             (Decimal("8.00"), Decimal("0.40"), Decimal("10.00"), Decimal("40.00")),
         )
-        # Retired GPT-6 Astra and GPT-6.1 Sol bill as their 6.2 successors.
+        # Retired GPT-6 / 6.2 Astra and GPT-6.1 Sol bill as their successors.
         self.assertEqual(
-            get_model_pricing("gpt-6-astra"), get_model_pricing("openai/gpt-6.2-astra"),
+            get_model_pricing("gpt-6-astra"), get_model_pricing("openai/gpt-6.3-astra"),
+        )
+        self.assertEqual(
+            get_model_pricing("gpt-6.2-astra"), get_model_pricing("openai/gpt-6.3-astra"),
         )
         self.assertEqual(
             get_model_pricing("gpt-6.1-sol"), get_model_pricing("openai/gpt-6.2-sol"),
@@ -94,7 +97,7 @@ class PricingLookupTests(SimpleTestCase):
             (Decimal("2.00"), Decimal("0.10"), Decimal("2.50"), Decimal("7.50")),
         )
         self.assertEqual(
-            get_model_pricing("gpt-6.2-astra", input_tokens=272_001),
+            get_model_pricing("gpt-6.3-astra", input_tokens=272_001),
             (Decimal("16.00"), Decimal("0.80"), Decimal("20.00"), Decimal("60.00")),
         )
         self.assertEqual(
@@ -186,7 +189,7 @@ class CostTests(SimpleTestCase):
             Decimal("0.00035"),
         )
         self.assertEqual(
-            calculate_cost("gpt-6.2-astra", 1_000, 500),
+            calculate_cost("gpt-6.3-astra", 1_000, 500),
             Decimal("0.028"),
         )
 
@@ -227,7 +230,7 @@ class CostTests(SimpleTestCase):
             Decimal("0.6075"),
         )
         self.assertEqual(
-            calculate_cost("gpt-6.2-astra", 300_000, 1_000),
+            calculate_cost("gpt-6.3-astra", 300_000, 1_000),
             Decimal("4.86"),
         )
 

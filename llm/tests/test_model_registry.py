@@ -25,7 +25,7 @@ from llm.model_registry import (
 
 
 EXPECTED_IDS = [
-    "openai/gpt-6.2-astra",
+    "openai/gpt-6.3-astra",
     "openai/gpt-6.2-sol",
     "openai/gpt-6.1-terra",
     "openai/gpt-6-luna",
@@ -70,7 +70,7 @@ class RegistryTests(SimpleTestCase):
 
     def test_exact_reasoning_capabilities(self):
         expected = {
-            "openai/gpt-6.2-astra": (("low", "medium", "high", "xhigh", "max"), "medium"),
+            "openai/gpt-6.3-astra": (("low", "medium", "high", "xhigh", "max"), "medium"),
             "openai/gpt-6.2-sol": (("low", "medium", "high", "xhigh", "max"), "medium"),
             "openai/gpt-6.1-terra": (("none", "low", "medium", "high", "xhigh", "max"), "medium"),
             "openai/gpt-6-luna": (("none", "low", "medium", "high", "xhigh", "max"), "high"),
@@ -100,11 +100,19 @@ class RegistryTests(SimpleTestCase):
         self.assertEqual(get_model_info("gemini-4-hydrogen").context_window, 1_048_576)
 
     def test_flagship_pricing_is_present(self):
-        info = get_model_info("openai/gpt-6.2-astra")
-        self.assertEqual(info.display_name, "GPT-6.2 Astra")
-        self.assertEqual(info.api_model, "gpt-6.2-astra")
+        info = get_model_info("openai/gpt-6.3-astra")
+        self.assertEqual(info.display_name, "GPT-6.3 Astra")
+        self.assertEqual(info.api_model, "gpt-6.3-astra")
+        self.assertEqual(info.stars, 5)
+        self.assertTrue(info.flagship)
+        self.assertEqual(info.context_window, 1_050_000)
+        self.assertEqual(info.max_output_tokens, 128_000)
+        # Earlier Astra generations forward to it, bare names too.
+        self.assertEqual(get_model_info("openai/gpt-6.2-astra"), info)
+        self.assertEqual(get_model_info("gpt-6.2-astra"), info)
+        self.assertEqual(get_model_info("openai/gpt-6-astra"), info)
         self.assertEqual(info.input_price, Decimal("8.00"))
-        # Cache reads are 0.05x input on GPT-6.2 Astra (GPT-6 Astra: 0.1x).
+        # Cache reads are 0.05x input on GPT-6.3 Astra (GPT-6 Astra: 0.1x).
         self.assertEqual(info.cached_input_price, Decimal("0.40"))
         self.assertEqual(info.cache_write_price, Decimal("10.00"))
         self.assertEqual(info.output_price, Decimal("40.00"))
@@ -255,7 +263,8 @@ class ReplacementTests(SimpleTestCase):
             "openai/gpt-5.6-sol": "openai/gpt-6.2-sol",
             "openai/gpt-6-sol": "openai/gpt-6.2-sol",
             "openai/gpt-6.1-sol": "openai/gpt-6.2-sol",
-            "openai/gpt-6-astra": "openai/gpt-6.2-astra",
+            "openai/gpt-6-astra": "openai/gpt-6.3-astra",
+            "openai/gpt-6.2-astra": "openai/gpt-6.3-astra",
             "openai/gpt-5.6-terra": "openai/gpt-6.1-terra",
             "anthropic/claude-opus-4-7": "anthropic/claude-opus-5-5",
             "gemini/gemini-3.5-flash": "gemini/gemini-4-hydrogen",
@@ -380,7 +389,7 @@ class TierTests(SimpleTestCase):
         self.assertEqual(
             get_models_by_tier(TIER_FLAGSHIP),
             [
-                "openai/gpt-6.2-astra",
+                "openai/gpt-6.3-astra",
                 "anthropic/claude-fable-5-2",
                 "gemini/gemini-4-carbon",
             ],
@@ -399,7 +408,7 @@ class TierTests(SimpleTestCase):
         self.assertFalse(model_fits_slot("openai/gpt-6.1-terra", "cheap"))
         self.assertTrue(model_fits_slot("anthropic/claude-sonnet-5-5", "primary"))
         self.assertTrue(model_fits_slot("openai/gpt-6.2-sol", "primary"))
-        self.assertTrue(model_fits_slot("openai/gpt-6.2-astra", "primary"))
+        self.assertTrue(model_fits_slot("openai/gpt-6.3-astra", "primary"))
         self.assertTrue(model_fits_slot("anthropic/claude-fable-5-2", "primary"))
         self.assertTrue(model_fits_slot("gemini/gemini-4-carbon", "primary"))
         self.assertFalse(model_fits_slot("gemini/gemini-4-carbon", "cheap"))
@@ -424,7 +433,7 @@ class TierTests(SimpleTestCase):
         self.assertEqual(
             flagships,
             [
-                "openai/gpt-6.2-astra",
+                "openai/gpt-6.3-astra",
                 "anthropic/claude-fable-5-2",
                 "gemini/gemini-4-carbon",
             ],

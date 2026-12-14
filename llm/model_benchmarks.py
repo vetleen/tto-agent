@@ -82,8 +82,9 @@ def _row(model_id, effort, score, source_label, ci=None, note=None):
 # omniscienceHallucinationRate); source_label is AA's slug. Every AA row of
 # the three benchmarks below was re-read from one snapshot of each slug's
 # /models/<slug> page on 2026-11-22, when Gemini 4 Neon was added (AA has
-# GDP.pdf and Omniscience for it and for GPT-6.2 Astra and Sol, no GDPval yet
-# for any of the three). A
+# GDP.pdf and Omniscience for it and for GPT-6.2 Sol, no GDPval yet for
+# either). GPT-6.3 Astra's rows (GDP.pdf, Omniscience and the 100K timing; no
+# GDPval, and LMArena does not list it yet) were read on 2026-12-14. A
 # metric the page no longer shows keeps its earlier value (Omniscience:
 # Gemini 3.1 Pro). GDPval Elo is relative and drifts as AA adds
 # models, so all GDPval rows are re-read together from one snapshot whenever a
@@ -131,11 +132,11 @@ _AA_SCORES = {
         _row("gemini/gemini-3.5-flash-lite", None, 994, "gemini-3-5-flash-lite"),
     ),
     BENCHMARK_GDP_PDF: (
-        _row("openai/gpt-6.2-astra", "low", 28.0, "gpt-6-2-astra-low"),
-        _row("openai/gpt-6.2-astra", "medium", 28.4, "gpt-6-2-astra-medium"),
-        _row("openai/gpt-6.2-astra", "high", 28.6, "gpt-6-2-astra-high"),
-        _row("openai/gpt-6.2-astra", "xhigh", 28.0, "gpt-6-2-astra-xhigh"),
-        _row("openai/gpt-6.2-astra", "max", 29.8, "gpt-6-2-astra"),
+        _row("openai/gpt-6.3-astra", "low", 33.4, "gpt-6-3-astra-low"),
+        _row("openai/gpt-6.3-astra", "medium", 32.4, "gpt-6-3-astra-medium"),
+        _row("openai/gpt-6.3-astra", "high", 32.0, "gpt-6-3-astra-high"),
+        _row("openai/gpt-6.3-astra", "xhigh", 33.2, "gpt-6-3-astra-xhigh"),
+        _row("openai/gpt-6.3-astra", "max", 31.6, "gpt-6-3-astra"),
         _row("openai/gpt-6.2-sol", "low", 28.6, "gpt-6-2-sol-low"),
         _row("openai/gpt-6.2-sol", "medium", 29.2, "gpt-6-2-sol-medium"),
         _row("openai/gpt-6.2-sol", "high", 28.8, "gpt-6-2-sol-high"),
@@ -186,11 +187,11 @@ _AA_SCORES = {
         _row("gemini/gemini-3.5-flash-lite", None, 13.6, "gemini-3-5-flash-lite"),
     ),
     BENCHMARK_OMNISCIENCE: (
-        _row("openai/gpt-6.2-astra", "low", 55.8, "gpt-6-2-astra-low"),
-        _row("openai/gpt-6.2-astra", "medium", 54.1, "gpt-6-2-astra-medium"),
-        _row("openai/gpt-6.2-astra", "high", 58.1, "gpt-6-2-astra-high"),
-        _row("openai/gpt-6.2-astra", "xhigh", 57.7, "gpt-6-2-astra-xhigh"),
-        _row("openai/gpt-6.2-astra", "max", 59.1, "gpt-6-2-astra"),
+        _row("openai/gpt-6.3-astra", "low", 51.2, "gpt-6-3-astra-low"),
+        _row("openai/gpt-6.3-astra", "medium", 50.0, "gpt-6-3-astra-medium"),
+        _row("openai/gpt-6.3-astra", "high", 53.0, "gpt-6-3-astra-high"),
+        _row("openai/gpt-6.3-astra", "xhigh", 58.2, "gpt-6-3-astra-xhigh"),
+        _row("openai/gpt-6.3-astra", "max", 64.0, "gpt-6-3-astra"),
         _row("openai/gpt-6.2-sol", "low", 65.8, "gpt-6-2-sol-low"),
         _row("openai/gpt-6.2-sol", "medium", 61.1, "gpt-6-2-sol-medium"),
         _row("openai/gpt-6.2-sol", "high", 60.0, "gpt-6-2-sol-high"),
@@ -250,10 +251,6 @@ _AA_SCORES = {
 # 1,000 votes carry a "Preliminary" note.
 _ARENA_SCORES = (
     _row(
-        "openai/gpt-6.2-astra", "max", 1469, "gpt-6.2-astra-max", ci=30,
-        note="Preliminary: only 379 votes so far.",
-    ),
-    _row(
         "openai/gpt-6.2-sol", "max", 1442, "gpt-6.2-sol-max", ci=28,
         note="Preliminary: only 411 votes so far.",
     ),
@@ -311,11 +308,11 @@ _LIVEBENCH_IF_SCORES = (
 # which the pages stopped carrying on 2026-11-11. Slug-to-effort mapping as for
 # _AA_SCORES. Re-read all rows together whenever a model is added.
 _RESPONSE_TIME_SCORES = (
-    _row("openai/gpt-6.2-astra", "low", 3.8, "gpt-6-2-astra-low"),
-    _row("openai/gpt-6.2-astra", "medium", 6.2, "gpt-6-2-astra-medium"),
-    _row("openai/gpt-6.2-astra", "high", 47.3, "gpt-6-2-astra-high"),
-    _row("openai/gpt-6.2-astra", "xhigh", 153.7, "gpt-6-2-astra-xhigh"),
-    _row("openai/gpt-6.2-astra", "max", 427.4, "gpt-6-2-astra"),
+    _row("openai/gpt-6.3-astra", "low", 3.7, "gpt-6-3-astra-low"),
+    _row("openai/gpt-6.3-astra", "medium", 4.1, "gpt-6-3-astra-medium"),
+    _row("openai/gpt-6.3-astra", "high", 27.0, "gpt-6-3-astra-high"),
+    _row("openai/gpt-6.3-astra", "xhigh", 74.2, "gpt-6-3-astra-xhigh"),
+    _row("openai/gpt-6.3-astra", "max", 303.9, "gpt-6-3-astra"),
     _row("openai/gpt-6.2-sol", "low", 2.3, "gpt-6-2-sol-low"),
     _row("openai/gpt-6.2-sol", "medium", 3.4, "gpt-6-2-sol-medium"),
     _row("openai/gpt-6.2-sol", "high", 16.6, "gpt-6-2-sol-high"),

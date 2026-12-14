@@ -45,12 +45,12 @@ class BenchmarkDataTests(SimpleTestCase):
     def test_missing_models(self):
         # A model the source has not measured is unranked, never shown with
         # its retired predecessor's score.
-        # LMArena rates every registered model since its 2026-11-20 board.
-        self.assertEqual(missing_models(BENCHMARK_ARENA_BUSINESS), [])
+        # LMArena does not list GPT-6.3 Astra yet (released 2026-12-11).
+        self.assertEqual(missing_models(BENCHMARK_ARENA_BUSINESS), ["openai/gpt-6.3-astra"])
         self.assertEqual(
             missing_models(BENCHMARK_GDPVAL),
             [
-                "openai/gpt-6.2-astra", "openai/gpt-6.2-sol",
+                "openai/gpt-6.3-astra", "openai/gpt-6.2-sol",
                 "gemini/gemini-4-neon", "gemini/gemini-4-hydrogen",
             ],
         )
@@ -101,41 +101,60 @@ class BenchmarkDataTests(SimpleTestCase):
         self.assertCountEqual(
             missing_models(BENCHMARK_LIVEBENCH_IF),
             [
-                "openai/gpt-6.2-astra", "openai/gpt-6.2-sol",
+                "openai/gpt-6.3-astra", "openai/gpt-6.2-sol",
                 "openai/gpt-6.1-terra", "anthropic/claude-fable-5-2",
                 "gemini/gemini-4-carbon", "gemini/gemini-4-neon",
                 "gemini/gemini-4-hydrogen",
             ],
         )
 
-    def test_gpt_6_2_astra_and_sol_scores(self):
-        # AA measured GDP.pdf and Omniscience at every effort on release day
-        # and its 100K timing by 2026-11-22; LMArena rates the max run. No
-        # GDPval or LiveBench IF yet, and the retired GPT-6 Astra / GPT-6.1
-        # Sol rows are gone, not shown in their place.
+    def test_gpt_6_3_astra_scores(self):
+        # AA measured GDP.pdf, Omniscience and its 100K timing at every effort
+        # within days of the release. No GDPval yet, LMArena does not list it
+        # and LiveBench IF predates it; GPT-6.2 Astra's rows are gone, not
+        # shown in their place.
+        model = "openai/gpt-6.3-astra"
         efforts = ["low", "medium", "high", "xhigh", "max"]
-        for model in ("openai/gpt-6.2-astra", "openai/gpt-6.2-sol"):
-            for key in (BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE, BENCHMARK_RESPONSE_TIME):
-                with self.subTest(model=model, key=key):
-                    self.assertEqual([s.effort for s in get_scores(key, model)], efforts)
-            with self.subTest(model=model, key=BENCHMARK_ARENA_BUSINESS):
-                self.assertEqual(
-                    [s.effort for s in get_scores(BENCHMARK_ARENA_BUSINESS, model)], ["max"],
-                )
-            for key in (BENCHMARK_GDPVAL, BENCHMARK_LIVEBENCH_IF):
-                with self.subTest(model=model, key=key):
-                    self.assertEqual(get_scores(key, model), [])
-        arena = get_scores(BENCHMARK_ARENA_BUSINESS, "openai/gpt-6.2-astra")[0]
-        self.assertEqual((arena.score, arena.ci), (1469, 30))
-        self.assertIn("379 votes", arena.note)
-        pdf = {s.effort: s.score for s in get_scores(BENCHMARK_GDP_PDF, "openai/gpt-6.2-astra")}
-        self.assertEqual(pdf["max"], 29.8)
-        omni = {s.effort: s.score for s in get_scores(BENCHMARK_OMNISCIENCE, "openai/gpt-6.2-sol")}
+        for key in (BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE, BENCHMARK_RESPONSE_TIME):
+            with self.subTest(key=key):
+                self.assertEqual([s.effort for s in get_scores(key, model)], efforts)
+        for key in (BENCHMARK_GDPVAL, BENCHMARK_ARENA_BUSINESS, BENCHMARK_LIVEBENCH_IF):
+            with self.subTest(key=key):
+                self.assertEqual(get_scores(key, model), [])
+        pdf = {s.effort: s.score for s in get_scores(BENCHMARK_GDP_PDF, model)}
+        self.assertEqual((pdf["low"], pdf["max"]), (33.4, 31.6))
+        omni = {s.effort: s.score for s in get_scores(BENCHMARK_OMNISCIENCE, model)}
+        self.assertEqual((omni["medium"], omni["max"]), (50.0, 64.0))
+        # The retired ID reads the same rows.
+        self.assertEqual(
+            get_scores(BENCHMARK_GDP_PDF, "openai/gpt-6.2-astra"),
+            get_scores(BENCHMARK_GDP_PDF, model),
+        )
+
+    def test_gpt_6_2_sol_scores(self):
+        # AA has GDP.pdf, Omniscience and the 100K timing at every effort;
+        # LMArena rates the max run. No GDPval or LiveBench IF.
+        model = "openai/gpt-6.2-sol"
+        efforts = ["low", "medium", "high", "xhigh", "max"]
+        for key in (BENCHMARK_GDP_PDF, BENCHMARK_OMNISCIENCE, BENCHMARK_RESPONSE_TIME):
+            with self.subTest(key=key):
+                self.assertEqual([s.effort for s in get_scores(key, model)], efforts)
+        self.assertEqual(
+            [s.effort for s in get_scores(BENCHMARK_ARENA_BUSINESS, model)], ["max"],
+        )
+        for key in (BENCHMARK_GDPVAL, BENCHMARK_LIVEBENCH_IF):
+            with self.subTest(key=key):
+                self.assertEqual(get_scores(key, model), [])
+        omni = {s.effort: s.score for s in get_scores(BENCHMARK_OMNISCIENCE, model)}
         self.assertEqual(omni["max"], 55.4)
+
+    def test_no_row_is_labelled_with_a_retired_openai_slug(self):
         for key, bench in BENCHMARKS.items():
             for s in bench.scores:
                 with self.subTest(bench=key, label=s.source_label):
-                    self.assertNotRegex(s.source_label, r"gpt-6-astra|gpt-6[-.]1-sol")
+                    self.assertNotRegex(
+                        s.source_label, r"gpt-6-astra|gpt-6[-.]2-astra|gpt-6[-.]1-sol",
+                    )
 
     def test_gemini_4_carbon_scores(self):
         expected = {

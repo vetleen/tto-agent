@@ -26,7 +26,9 @@ from llm.display import (
 
 class DisplayNameTests(SimpleTestCase):
     def test_registered_names(self):
-        self.assertEqual(get_display_name("openai/gpt-6.2-astra"), "GPT-6.2 Astra")
+        self.assertEqual(get_display_name("openai/gpt-6.3-astra"), "GPT-6.3 Astra")
+        # A retired ID shows its replacement's name.
+        self.assertEqual(get_display_name("openai/gpt-6.2-astra"), "GPT-6.3 Astra")
         self.assertEqual(get_display_name("openai/gpt-6.2-sol"), "GPT-6.2 Sol")
         self.assertEqual(get_display_name("anthropic/claude-fable-5-2"), "Claude Fable 5.2")
         self.assertEqual(get_display_name("gemini/gemini-4-carbon"), "Gemini 4 Carbon")
@@ -87,10 +89,10 @@ class ReasoningLevelTests(SimpleTestCase):
         self.assertEqual(get_default_thinking_level("openai/gpt-6.1-terra"), "medium")
         # Astra dropped the "none" effort level.
         self.assertEqual(
-            get_thinking_levels("openai/gpt-6.2-astra"),
+            get_thinking_levels("openai/gpt-6.3-astra"),
             ["low", "medium", "high", "xhigh", "max"],
         )
-        self.assertEqual(get_default_thinking_level("openai/gpt-6.2-astra"), "medium")
+        self.assertEqual(get_default_thinking_level("openai/gpt-6.3-astra"), "medium")
 
     def test_fable_has_no_off_level(self):
         self.assertEqual(
@@ -146,7 +148,7 @@ class PickerRatingTests(SimpleTestCase):
             "anthropic/claude-fable-5-2": 4,
             # Also $8/$40: blended $2.99, just inside the $3 bucket. No live
             # model rates 5 since GPT-6 Astra was retired.
-            "openai/gpt-6.2-astra": 4,
+            "openai/gpt-6.3-astra": 4,
         }
         self.assertEqual(set(expected), set(_MODELS))
         for model_id, level in expected.items():
@@ -203,7 +205,7 @@ class PickerRatingTests(SimpleTestCase):
         # Manually held at 4 stars: the $2.00 input price alone would rate
         # Sol 3.
         self.assertEqual(get_capability_level("openai/gpt-6.2-sol"), 4)
-        self.assertEqual(get_capability_level("openai/gpt-6.2-astra"), 5)
+        self.assertEqual(get_capability_level("openai/gpt-6.3-astra"), 5)
         self.assertEqual(get_capability_level("anthropic/claude-fable-5-2"), 5)
         self.assertEqual(get_capability_level("gemini/gemini-4-carbon"), 5)
         self.assertEqual(get_capability_level("gemini/gemini-4-neon"), 4)
@@ -230,7 +232,7 @@ class PickerRatingTests(SimpleTestCase):
 
     def test_tooltips(self):
         self.assertEqual(
-            get_model_meta_tooltip("openai/gpt-6.2-astra"),
+            get_model_meta_tooltip("openai/gpt-6.3-astra"),
             "Flagship · $40 / 1M output tokens",
         )
         self.assertEqual(
