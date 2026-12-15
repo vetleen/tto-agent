@@ -35,6 +35,20 @@ that token into your reply to show it to the user.
 As a general rule, generate ONCE and present the result; don't regenerate or iterate
 on your own unless the user asks (or the image clearly missed what was requested).
 
+## Options:
+
+All optional, and not every image model offers them — if the tool says an option isn't
+available, drop it and carry on.
+
+- `size`: leave it out (1K) by default. Use `2K` or `4K` only when the user asks for
+  high resolution or print quality, or the image carries dense small text; larger
+  images cost more and take longer.
+- `background: "transparent"`: for logos, icons, cut-outs and art that will sit on a
+  slide or coloured page. Describe only the subject in the prompt (no background, no
+  checkerboard), and skip the house style below.
+- `effort`: `minimal` for a quick draft or a simple edit, `high` for dense text or a
+  precise multi-object layout. Otherwise leave it out.
+
 ## House style:
 
 Unless asked for a particular style, use this suffix as part of the prompt. It's your "house style":
