@@ -423,3 +423,53 @@ class ImageEditMessageTests(TransactionTestCase):
         )()
         self.assertEqual(stored, "make this a sun")
 
+
+
+class MaskPainterPageTests(TestCase):
+    """The chat page loads the painter and tells it whether the image model
+    takes a mask; a message sent with a marked area shows a badge on reload."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="painter@test.com", password="pass")
+        self.client.force_login(self.user)
+
+    def test_painter_is_loaded_and_off_without_a_mask_model(self):
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "js/image-mask-painter.js")
+        self.assertContains(response, "enabled: false,")
+
+    @override_settings(IMAGE_ALLOWED_MODELS=[NB3], IMAGE_DEFAULT_MODEL=NB3)
+    def test_painter_is_on_with_a_mask_model(self):
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "enabled: true,")
+
+    @override_settings(IMAGE_ALLOWED_MODELS=[LITE], IMAGE_DEFAULT_MODEL=LITE)
+    def test_painter_is_off_for_a_model_without_masks(self):
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "enabled: false,")
+
+    def test_sent_message_shows_the_marked_area_badge(self):
+        thread = ChatThread.objects.create(created_by=self.user)
+        ChatMessage.objects.create(thread=thread, role="user", content="plain message")
+        url = reverse("chat_home") + f"?thread={thread.id}"
+        self.assertNotContains(self.client.get(url), "Marked area of an image</span></div>")
+        ChatMessage.objects.create(
+            thread=thread, role="user", content="make it a sun",
+            metadata={"image_edit": {"image": "a", "mask": "b"}},
+        )
+        self.assertContains(self.client.get(url), "Marked area of an image</span></div>", count=1)
+
+    def test_painter_script_exports_a_black_and_white_png(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        script = (Path(settings.BASE_DIR) / "static" / "js" / "image-mask-painter.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('toBlob(resolve, "image/png")', script)
+        self.assertIn('ctx.fillStyle = "#000"', script)
+        self.assertIn('paint(ctx, "#fff")', script)
+        self.assertIn("/image-mask/", script)
+        # The mask must match the image's own pixel size, not its on-screen size.
+        self.assertIn("ui.canvas.width = img.naturalWidth", script)

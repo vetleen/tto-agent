@@ -1033,6 +1033,8 @@
 <script src="{% static 'js/vendor/diff.min.js' %}" defer></script>
 {# Reply-ready signals (favicon badge + chime while the user is away). #}
 <script src="{% static 'js/turn-notify.js' %}"></script>
+{# "Edit area" in the image lightbox: paint the part of an image to change. #}
+<script src="{% static 'js/image-mask-painter.js' %}"></script>
 {# mermaid (3.3 MB) and dom-to-image load on demand — see ensureMermaid() below. #}
 
 {# editor.bundle.js (CodeMirror, ~560 KB) lives here rather than in <head> so the #}
@@ -1470,9 +1472,11 @@
     imageLightboxImg.alt = alt || '';
     imageLightbox.classList.remove('hidden');
     imageLightbox.setAttribute('aria-hidden', 'false');
+    if (window.WilfredMaskPainter) WilfredMaskPainter.refresh();
   }
   function closeImageLightbox() {
     if (!imageLightbox) return;
+    if (window.WilfredMaskPainter) WilfredMaskPainter.reset();
     imageLightbox.classList.add('hidden');
     imageLightbox.setAttribute('aria-hidden', 'true');
     imageLightboxImg.removeAttribute('src');
@@ -1480,10 +1484,61 @@
   if (imageLightbox) {
     var imageLightboxClose = document.getElementById('image-lightbox-close');
     if (imageLightboxClose) imageLightboxClose.addEventListener('click', closeImageLightbox);
-    // A click on the backdrop (not the image or close button) dismisses it.
-    imageLightbox.addEventListener('click', function(e) { if (e.target === imageLightbox) closeImageLightbox(); });
+    // A click on the backdrop (not the image or close button) dismisses it —
+    // except while an edit area is being painted (a stray click would lose it).
+    imageLightbox.addEventListener('click', function(e) {
+      if (e.target !== imageLightbox) return;
+      if (window.WilfredMaskPainter && WilfredMaskPainter.isPainting()) return;
+      closeImageLightbox();
+    });
     document.addEventListener('keydown', function(e) {
       if (e.key === 'Escape' && !imageLightbox.classList.contains('hidden')) closeImageLightbox();
+    });
+  }
+
+  // Marked-area edit: the user painted part of an image in the lightbox
+  // (image-mask-painter.js). The pair rides on the next message as image_edit;
+  // the assistant changes only that area.
+  var pendingImageEdit = null;
+  var defaultInputPlaceholder = null;  // the composer's own placeholder, while ours is shown
+  function restoreInputPlaceholder() {
+    if (defaultInputPlaceholder !== null) { input.placeholder = defaultInputPlaceholder; defaultInputPlaceholder = null; }
+  }
+  var MARKED_AREA_BADGE = '<span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs text-body bg-neutral-tertiary rounded-full"><svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg>Marked area of an image</span>';
+  function clearPendingImageEdit() {
+    pendingImageEdit = null;
+    var pill = document.getElementById('image-edit-pill');
+    if (pill) pill.remove();
+    restoreInputPlaceholder();
+  }
+  function setPendingImageEdit(edit) {
+    clearPendingImageEdit();
+    pendingImageEdit = edit;
+    var pill = document.createElement('span');
+    pill.id = 'image-edit-pill';
+    pill.className = 'inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 text-xs font-medium text-body bg-neutral-primary-soft border border-default rounded-full';
+    pill.innerHTML = '<img alt="" class="w-5 h-5 rounded object-cover" /><span>Marked area</span>' +
+      '<button type="button" class="p-0.5 text-body-subtle hover:text-heading cursor-pointer" aria-label="Remove marked area" title="Remove">' +
+      '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg></button>';
+    pill.querySelector('img').src = '/chat/asset/' + encodeURIComponent(edit.image) + '/';
+    pill.querySelector('button').addEventListener('click', clearPendingImageEdit);
+    attachedImagesContainer.appendChild(pill);
+  }
+  if (window.WilfredMaskPainter && imageLightbox) {
+    WilfredMaskPainter.init({
+      lightbox: imageLightbox,
+      img: imageLightboxImg,
+      enabled: {{ image_mask_enabled|yesno:"true,false" }},
+      getThreadId: function() { return activeThreadId || ''; },
+      getCsrfToken: function() { return getCSRFToken(); },
+      onDone: function(edit) {
+        closeImageLightbox();
+        setPendingImageEdit(edit);
+        defaultInputPlaceholder = input.placeholder;
+        input.placeholder = 'Describe what should change in the marked area…';
+        input.focus();
+      },
+      onError: function(message) { showToast(message); },
     });
   }
 
@@ -2701,6 +2756,9 @@
     pendingAttachmentNames = [];
     pendingAttachmentTypes = [];
     attachedImagesContainer.innerHTML = '';
+    // The marked-area pill lives in the same row and goes with the message.
+    pendingImageEdit = null;
+    restoreInputPlaceholder();
   }
 
   attachedImagesContainer.addEventListener('click', function(e) {
@@ -4427,6 +4485,8 @@
       });
       attBadges += '</div>';
     }
+    var sendImageEdit = pendingImageEdit;
+    if (sendImageEdit) attBadges += '<div class="flex flex-wrap gap-1 mt-1">' + MARKED_AREA_BADGE + '</div>';
     userDiv.innerHTML = `<div class="umsg__bubble"><div class="umsg__txt whitespace-pre-wrap">${escapeHtml(text)}</div>${attBadges}${COPY_BTN_HTML}</div>${userAvatarHtml()}`;
     const ph = messagesContainer.querySelector('[data-placeholder="true"]'); if (ph) ph.remove();
     // Switch from empty (centered) layout to normal chat layout
@@ -4450,6 +4510,7 @@
       canvasAutoSaveBeforeChat();
       var payload = { type: "chat.message", content: text, thread_id: activeThreadId || "", data_room_ids: attachedDataRoomIds, skill_ids: activeSkillIds, model: selectedModel, thinking_level: thinkingLevel };
       if (sendAttachmentIds.length > 0) payload.attachment_ids = sendAttachmentIds;
+      if (sendImageEdit) payload.image_edit = sendImageEdit;
       // New chat + canvas open with content: the normal save path can't run (it
       // needs a thread that doesn't exist yet), so carry the pasted canvas on the
       // message itself. The consumer persists it before turn 1 assembles context
