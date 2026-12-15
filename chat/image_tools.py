@@ -41,6 +41,25 @@ class ChatGenerateImageInput(ReasonBaseModel):
         description="Optional aspect ratio. One of: '1:1', '2:3', '3:2', '3:4', '4:3', "
         "'4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1'.",
     )
+    size: str | None = Field(
+        default=None,
+        description="Optional output size: '1K' (default, ~1024 px), '2K' or '4K'. Larger "
+        "sizes cost more and take longer — use them only when the user asks for high "
+        "resolution or print quality, or the image carries dense small text. Not every "
+        "image model offers sizes; the tool says so if not.",
+    )
+    background: str | None = Field(
+        default=None,
+        description="Set to 'transparent' for a transparent background (a PNG with alpha) "
+        "— logos, icons, cut-outs, art placed on slides. Omit for a normal image. Not "
+        "every image model supports it.",
+    )
+    effort: str | None = Field(
+        default=None,
+        description="Optional: how hard the image model thinks before drawing — 'minimal' "
+        "(fast; simple edits and drafts), 'medium' (default) or 'high' (dense text, "
+        "precise multi-object layouts). Omit unless one of those cases applies.",
+    )
 
 
 class ChatGenerateImageTool(ContextAwareTool):
@@ -75,6 +94,9 @@ class ChatGenerateImageTool(ContextAwareTool):
         prompt: str,
         input_images: list[str] | None = None,
         aspect_ratio: str | None = None,
+        size: str | None = None,
+        background: str | None = None,
+        effort: str | None = None,
         **kwargs,
     ) -> str:
         from chat.assets import image_token, store_thread_image
@@ -126,6 +148,13 @@ class ChatGenerateImageTool(ContextAwareTool):
                         f"accepts at most {info.max_input_images}."
                     ),
                 })
+            size, background, effort, option_error = _resolve_options(
+                info, size, background, effort
+            )
+            if option_error:
+                return json.dumps({"status": "error", "message": option_error})
+        else:
+            size = background = effort = None
 
         # Resolve any input images (edit / reference). Skip refs the user can't
         # access or that don't resolve, rather than failing the whole call.
@@ -143,6 +172,9 @@ class ChatGenerateImageTool(ContextAwareTool):
                 context=context,
                 input_images=resolved_inputs or None,
                 aspect_ratio=aspect_ratio,
+                image_size=size,
+                background=background,
+                thinking_level=effort,
             )
         except ImageGenerationError as exc:
             return json.dumps({"status": "error", "message": str(exc)})
@@ -195,6 +227,62 @@ class ChatGenerateImageTool(ContextAwareTool):
                 "message": message,
             }
         )
+
+
+def _resolve_options(info, size, background, effort):
+    """Normalize and check the optional size / background / effort arguments
+    against the configured image model.
+
+    Returns ``(size, background, effort, error)``; a value is ``None`` when the
+    model's default applies. ``error`` is an actionable message for the agent
+    (drop the argument, or pick a listed value) instead of a provider 400.
+    """
+    from django.conf import settings
+
+    from llm.image_generation_registry import image_size_allowed
+
+    size = (size or "").strip().upper() or None
+    background = (background or "").strip().lower() or None
+    effort = (effort or "").strip().lower() or None
+
+    if background in ("opaque", "auto", "none"):
+        background = None
+    if background and background != "transparent":
+        return None, None, None, (
+            f"Unknown background '{background}'. Use 'transparent' or omit the argument."
+        )
+    if background and not info.supports_transparency:
+        return None, None, None, (
+            "The image model can't produce a transparent background. Omit 'background'."
+        )
+
+    if size:
+        sizes = info.supported_image_sizes
+        if not sizes:
+            if size != "1K":
+                return None, None, None, (
+                    "The image model has one output size (about 1024 px). Omit 'size'."
+                )
+            size = None
+        else:
+            max_size = getattr(settings, "IMAGE_MAX_SIZE", "4K")
+            allowed = [s for s in sizes if image_size_allowed(s, max_size)]
+            if size not in allowed:
+                return None, None, None, (
+                    f"Size '{size}' isn't available. Supported: {', '.join(allowed)}."
+                )
+
+    if effort:
+        levels = info.thinking_levels
+        if not levels:
+            # A hint, not a requirement: a model without levels just draws.
+            effort = None
+        elif effort not in levels:
+            return None, None, None, (
+                f"Unknown effort '{effort}'. Supported: {', '.join(levels)}."
+            )
+
+    return size, background, effort, None
 
 
 def _resolve_user(context):

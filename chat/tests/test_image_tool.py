@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from chat.assets import image_token, store_thread_image
 from chat.image_tools import ChatGenerateImageTool
@@ -28,11 +28,24 @@ class _FakeService:
         self._result = result
         self._exc = exc
 
-    def generate(self, prompt, model_id, context=None, input_images=None, aspect_ratio=None):
+    def generate(
+        self,
+        prompt,
+        model_id,
+        context=None,
+        input_images=None,
+        aspect_ratio=None,
+        image_size=None,
+        background=None,
+        thinking_level=None,
+    ):
         self.calls.append({
             "prompt": prompt,
             "input_images": list(input_images or []),
             "aspect_ratio": aspect_ratio,
+            "image_size": image_size,
+            "background": background,
+            "thinking_level": thinking_level,
         })
         if self._exc:
             raise self._exc
@@ -50,6 +63,11 @@ class _FakeService:
 _ENABLED_PREFS = SimpleNamespace(
     image_model="gemini/gemini-3.1-flash-lite-image",
     allowed_image_models=["gemini/gemini-3.1-flash-lite-image"],
+)
+
+_NB3_PREFS = SimpleNamespace(
+    image_model="gemini/gemini-nano-banana-3",
+    allowed_image_models=["gemini/gemini-nano-banana-3"],
 )
 
 
@@ -136,6 +154,72 @@ class ChatGenerateImageToolTests(TestCase):
         self.assertIn("7:3", result["message"])
         self.assertIn("21:9", result["message"])
         self.assertEqual(fake.calls, [])
+
+    def test_options_pass_through_normalized(self):
+        fake = _FakeService()
+        with _patch_prefs(_NB3_PREFS), _patch_service(fake):
+            result = self._invoke({
+                "prompt": "a logo", "size": "2k", "background": "Transparent", "effort": "HIGH",
+            })
+        self.assertEqual(result["status"], "ok")
+        call = fake.calls[0]
+        self.assertEqual(call["image_size"], "2K")
+        self.assertEqual(call["background"], "transparent")
+        self.assertEqual(call["thinking_level"], "high")
+
+    def test_no_options_sends_none(self):
+        fake = _FakeService()
+        with _patch_prefs(_NB3_PREFS), _patch_service(fake):
+            result = self._invoke({"prompt": "a logo", "background": "opaque"})
+        self.assertEqual(result["status"], "ok")
+        call = fake.calls[0]
+        self.assertIsNone(call["image_size"])
+        self.assertIsNone(call["background"])
+        self.assertIsNone(call["thinking_level"])
+
+    def test_bad_option_values_return_errors(self):
+        cases = [
+            ({"size": "8K"}, "1K, 2K, 4K"),
+            ({"background": "green"}, "transparent"),
+            ({"effort": "xhigh"}, "minimal, medium, high"),
+        ]
+        for extra, expected in cases:
+            with self.subTest(**extra):
+                fake = _FakeService()
+                with _patch_prefs(_NB3_PREFS), _patch_service(fake):
+                    result = self._invoke({"prompt": "x", **extra})
+                self.assertEqual(result["status"], "error")
+                self.assertIn(expected, result["message"])
+                self.assertEqual(fake.calls, [])
+
+    def test_size_capped_by_setting(self):
+        fake = _FakeService()
+        with override_settings(IMAGE_MAX_SIZE="2K"), _patch_prefs(_NB3_PREFS), _patch_service(fake):
+            blocked = self._invoke({"prompt": "x", "size": "4K"})
+            allowed = self._invoke({"prompt": "x", "size": "2K"})
+        self.assertEqual(blocked["status"], "error")
+        self.assertIn("1K, 2K", blocked["message"])
+        self.assertNotIn("4K.", blocked["message"])
+        self.assertEqual(allowed["status"], "ok")
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_model_without_options(self):
+        # The 3.1 models: a larger size or transparency is an error the agent
+        # can act on; "1K" and an effort hint are simply not sent.
+        for extra in ({"size": "2K"}, {"background": "transparent"}):
+            with self.subTest(**extra):
+                fake = _FakeService()
+                with _patch_prefs(), _patch_service(fake):
+                    result = self._invoke({"prompt": "x", **extra})
+                self.assertEqual(result["status"], "error")
+                self.assertIn("Omit", result["message"])
+                self.assertEqual(fake.calls, [])
+        fake = _FakeService()
+        with _patch_prefs(), _patch_service(fake):
+            result = self._invoke({"prompt": "x", "size": "1K", "effort": "high"})
+        self.assertEqual(result["status"], "ok")
+        self.assertIsNone(fake.calls[0]["image_size"])
+        self.assertIsNone(fake.calls[0]["thinking_level"])
 
     def test_too_many_input_images_returns_error(self):
         fake = _FakeService()

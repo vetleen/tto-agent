@@ -1132,6 +1132,9 @@ GOOGLE_FONTS_API_KEY = os.environ.get("GOOGLE_FONTS_API_KEY", "")
 # IMAGE_ALLOWED_MODELS / IMAGE_DEFAULT_MODEL to enable it.
 IMAGE_DEFAULT_MODEL = os.environ.get("IMAGE_DEFAULT_MODEL", "")
 IMAGE_ALLOWED_MODELS = [m.strip() for m in os.environ.get("IMAGE_ALLOWED_MODELS", "").split(",") if m.strip()]
+# Largest output size chat_generate_image may request ("1K"/"2K"/"4K"), for
+# models that offer sizes. A 4K image costs ~3x a 1K one.
+IMAGE_MAX_SIZE = os.environ.get("IMAGE_MAX_SIZE", "4K").strip().upper() or "4K"
 
 # Slide decks (AI-authored PowerPoint). SLIDES_ENABLED is the global kill-switch
 # (per-org rollout is the seed skill's org enablement). Slide previews render our
