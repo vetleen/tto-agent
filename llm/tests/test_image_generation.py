@@ -399,7 +399,7 @@ class OptionServiceTests(TestCase):
         )
         self.assertEqual(
             call.call_args.kwargs,
-            {"image_size": "4K", "background": "transparent", "thinking_level": "high"},
+            {"image_size": "4K", "background": "transparent", "thinking_level": "high", "task": None},
         )
         self.assertEqual(result.cost_usd, Decimal("0.125"))
         log = LLMCallLog.objects.get(run_id=ctx.run_id)
@@ -414,7 +414,7 @@ class OptionServiceTests(TestCase):
         result, call, ctx = self._generate()
         self.assertEqual(
             call.call_args.kwargs,
-            {"image_size": None, "background": None, "thinking_level": None},
+            {"image_size": None, "background": None, "thinking_level": None, "task": None},
         )
         self.assertEqual(result.cost_usd, Decimal("0.045"))
         self.assertIsNone(LLMCallLog.objects.get(run_id=ctx.run_id).response_metadata["image_size"])
@@ -484,3 +484,133 @@ class RequestShapeTests(SimpleTestCase):
         config = self._config(image_size="4K", background="transparent")
         self.assertEqual(config.http_options.timeout, 300_000)
         self.assertIsNotNone(config.http_options.extra_body)
+
+
+def _masked_inputs():
+    return [
+        InputImage(data=b"BASE", mime_type="image/jpeg", role="base"),
+        InputImage(data=b"MASK", mime_type="image/png", role="mask"),
+    ]
+
+
+class MaskAndUpscaleServiceTests(TestCase):
+    def _generate(self, prompt, model_id=NB3, **kwargs):
+        svc = ImageGenerationService()
+        ctx = RunContext.create()
+        with patch.object(
+            ImageGenerationService, "_call_gemini", return_value=(b"IMG", "image/png", None)
+        ) as call:
+            result = svc.generate(prompt, model_id, context=ctx, **kwargs)
+        return result, call, ctx
+
+    def test_masked_edit_is_flagged_and_logged(self):
+        from llm.models import LLMCallLog
+
+        result, call, ctx = self._generate("add a ladybug", input_images=_masked_inputs())
+        self.assertTrue(result.is_edit)
+        self.assertTrue(result.masked)
+        log = LLMCallLog.objects.get(run_id=ctx.run_id)
+        self.assertTrue(log.response_metadata["masked"])
+        self.assertIsNone(log.response_metadata["task"])
+
+    def test_masked_edit_validation(self):
+        base, mask = _masked_inputs()
+        cases = [
+            (NB3, {"input_images": [mask]}),  # no base
+            (NB3, {"input_images": [base]}),  # base without a mask
+            (NB3, {"input_images": [base, mask, mask]}),
+            (NB3, {"input_images": [base, mask], "image_size": "4K"}),
+            (LITE, {"input_images": [base, mask]}),
+        ]
+        for model_id, kwargs in cases:
+            with self.subTest(model=model_id, n=len(kwargs["input_images"])):
+                with patch.object(ImageGenerationService, "_call_gemini") as call:
+                    with self.assertRaises(ValueError):
+                        ImageGenerationService().generate("x", model_id, **kwargs)
+                call.assert_not_called()
+
+    def test_upscale(self):
+        from llm.models import LLMCallLog
+
+        svc = ImageGenerationService()
+        ctx = RunContext.create()
+        with patch.object(
+            ImageGenerationService, "_call_gemini", return_value=(b"IMG", "image/jpeg", None)
+        ) as call:
+            result = svc.upscale(
+                InputImage(data=b"SRC", mime_type="image/jpeg"), NB3, context=ctx, image_size="4K"
+            )
+        self.assertEqual(result.task, "upscale")
+        self.assertFalse(result.is_edit)
+        self.assertEqual(result.cost_usd, Decimal("0.125"))
+        self.assertEqual(call.call_args.args[1], "")  # no prompt
+        self.assertEqual(call.call_args.kwargs["task"], "upscale")
+        self.assertEqual(call.call_args.kwargs["image_size"], "4K")
+        log = LLMCallLog.objects.get(run_id=ctx.run_id)
+        self.assertEqual(log.response_metadata["task"], "upscale")
+        self.assertIn("image upscale", log.prompt[0]["content"])
+
+    def test_upscale_validation(self):
+        src = [InputImage(data=b"SRC", mime_type="image/jpeg")]
+        cases = [
+            (NB3, "", {"input_images": src}),  # no target size
+            (NB3, "", {"image_size": "2K"}),  # no image
+            (NB3, "sharper please", {"input_images": src, "image_size": "2K"}),
+            (NB3, "", {"input_images": src, "image_size": "2K", "aspect_ratio": "16:9"}),
+            (NB3, "", {"input_images": src, "image_size": "2K", "background": "transparent"}),
+            (LITE, "", {"input_images": src, "image_size": "2K"}),
+        ]
+        for model_id, prompt, kwargs in cases:
+            with self.subTest(model=model_id, prompt=prompt, keys=sorted(kwargs)):
+                with patch.object(ImageGenerationService, "_call_gemini") as call:
+                    with self.assertRaises(ValueError):
+                        ImageGenerationService().generate(
+                            prompt, model_id, task="upscale", **kwargs
+                        )
+                call.assert_not_called()
+
+
+class MaskAndUpscaleRequestShapeTests(SimpleTestCase):
+    def _call(self, prompt, images, **kwargs):
+        client = MagicMock()
+        client.models.generate_content.return_value = _image_response()
+        info = get_image_generation_model_info(NB3)
+        with patch.object(ImageGenerationService, "_client", return_value=client):
+            ImageGenerationService()._call_gemini(info, prompt, images, None, **kwargs)
+        return client.models.generate_content.call_args.kwargs
+
+    def test_masked_edit_tags_base_and_mask(self):
+        import base64
+
+        ref = InputImage(data=b"REF", mime_type="image/png")
+        kwargs = self._call("add a ladybug", _masked_inputs() + [ref])
+        body = kwargs["config"].http_options.extra_body
+        parts = body["contents"][0]["parts"]
+        self.assertEqual(parts[0], {"text": "add a ladybug"})
+        self.assertEqual(parts[1]["imageMetadata"], {"referenceType": "BASE_IMAGE"})
+        self.assertEqual(parts[1]["inlineData"]["mimeType"], "image/jpeg")
+        self.assertEqual(base64.b64decode(parts[1]["inlineData"]["data"]), b"BASE")
+        self.assertEqual(parts[2]["imageMetadata"], {"referenceType": "MASK"})
+        self.assertNotIn("imageMetadata", parts[3])
+        self.assertNotIn("generationConfig", body)
+        self.assertEqual(kwargs["config"].http_options.timeout, 120_000)
+
+    def test_plain_edit_keeps_typed_contents(self):
+        kwargs = self._call("make it blue", [InputImage(data=b"REF", mime_type="image/png")])
+        self.assertIsNone(kwargs["config"].http_options)
+        self.assertEqual(kwargs["contents"][0], "make it blue")
+        self.assertEqual(len(kwargs["contents"]), 2)
+
+    def test_upscale_sends_task_and_no_text(self):
+        kwargs = self._call(
+            "", [InputImage(data=b"SRC", mime_type="image/jpeg")], image_size="4K", task="upscale"
+        )
+        self.assertEqual(len(kwargs["contents"]), 1)  # the image only
+        self.assertNotIsInstance(kwargs["contents"][0], str)
+        config = kwargs["config"]
+        self.assertEqual(config.image_config.image_size, "4K")
+        self.assertEqual(
+            config.http_options.extra_body,
+            {"generationConfig": {"imageConfig": {"task": "UPSCALE"}}},
+        )
+        self.assertEqual(config.http_options.timeout, 300_000)

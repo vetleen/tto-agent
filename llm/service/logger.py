@@ -584,6 +584,8 @@ def log_image_generation(
     image_size: "str | None" = None,
     background: "str | None" = None,
     thinking_level: "str | None" = None,
+    masked: bool = False,
+    task: "str | None" = None,
 ) -> None:
     """Write a SUCCESS log entry for an image-generation call. Never raises.
 
@@ -600,7 +602,7 @@ def log_image_generation(
         if TYPE_CHECKING:
             from llm.types.context import RunContext
 
-        action = "image edit" if is_edit else "image generation"
+        action = f"image {task}" if task else "image edit" if is_edit else "image generation"
         size = f"{width}x{height}" if width and height else "?"
         LLMCallLog.objects.create(
             user_id=_user_fk_id(context.user_id if context else None),
@@ -627,6 +629,8 @@ def log_image_generation(
                 "image_size": image_size,
                 "background": background,
                 "thinking_level": thinking_level,
+                "masked": masked,
+                "task": task,
             },
         )
     except Exception:

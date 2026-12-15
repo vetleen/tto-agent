@@ -158,6 +158,11 @@ _IMAGE_GENERATION_MODELS: dict[str, ImageGenModelInfo] = {
         },
         supports_transparency=True,
         thinking_levels=("minimal", "medium", "high"),
+        # Masked edit (2K cap) and upscale verified live 2026-12-15. An upscale
+        # bills the target size's image tokens and no thinking, so the per-size
+        # price over-counts it by under a cent.
+        supports_mask=True,
+        supports_upscale=True,
     ),
 }
 

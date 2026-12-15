@@ -13,6 +13,7 @@ and Gemini returns an edited/derived image.
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import threading
@@ -42,6 +43,17 @@ _IMAGE_GEN_LARGE_TIMEOUT_MS = 300_000
 _LARGE_IMAGE_SIZES = frozenset({"4K"})
 
 BACKGROUND_TRANSPARENT = "transparent"
+TASK_UPSCALE = "upscale"
+
+# How the model uses an input image. A masked edit sends exactly one ``base``
+# and one ``mask`` (a binary PNG the size of the base: white = edit, black =
+# keep); everything else is a plain reference.
+ROLE_REFERENCE = "reference"
+ROLE_BASE = "base"
+ROLE_MASK = "mask"
+_REFERENCE_TYPES = {ROLE_BASE: "BASE_IMAGE", ROLE_MASK: "MASK"}
+# Masked edits are capped at 2K by the provider.
+_MASK_IMAGE_SIZES = frozenset({"1K", "2K"})
 
 
 @dataclass
@@ -50,6 +62,7 @@ class InputImage:
 
     data: bytes
     mime_type: str
+    role: str = ROLE_REFERENCE
 
 
 @dataclass
@@ -63,6 +76,8 @@ class ImageGenerationResult:
     height: Optional[int]
     cost_usd: Optional[Decimal]
     is_edit: bool
+    masked: bool = False
+    task: Optional[str] = None
 
 
 class ImageGenerationError(LLMProviderError):
@@ -84,6 +99,7 @@ class ImageGenerationService:
         image_size: str | None = None,
         background: str | None = None,
         thinking_level: str | None = None,
+        task: str | None = None,
     ) -> ImageGenerationResult:
         """Generate (or edit) a single image from a text prompt.
 
@@ -96,6 +112,11 @@ class ImageGenerationService:
         (``"transparent"``) and ``thinking_level`` are sent only when given and
         must be ones the model's registry entry offers (``ValueError``
         otherwise); ``None`` leaves the model's default.
+
+        A **masked edit** is ``input_images`` holding one ``role="base"`` image
+        and one ``role="mask"``: only the mask's white area changes.
+        ``task="upscale"`` (see :meth:`upscale`) enlarges the input image(s) to
+        ``image_size`` without a prompt.
 
         Logs the call to ``LLMCallLog`` and returns an ``ImageGenerationResult``.
         Raises ``ImageGenerationError`` when the model returns no image, or
@@ -128,6 +149,26 @@ class ImageGenerationService:
                 f"Model {model_id} does not support thinking level {thinking_level!r}"
             )
 
+        roles = [img.role for img in input_images or []]
+        masked = ROLE_MASK in roles
+        if masked or ROLE_BASE in roles:
+            if not info.supports_mask:
+                raise ValueError(f"Model {model_id} does not support masked edits")
+            if roles.count(ROLE_MASK) != 1 or roles.count(ROLE_BASE) != 1:
+                raise ValueError("A masked edit needs exactly one base image and one mask")
+            if image_size and image_size not in _MASK_IMAGE_SIZES:
+                raise ValueError("Masked edits are limited to 2K output")
+        if task:
+            if task != TASK_UPSCALE:
+                raise ValueError(f"Unknown image task: {task!r}")
+            if not info.supports_upscale:
+                raise ValueError(f"Model {model_id} does not support upscaling")
+            if not input_images or masked or not image_size:
+                raise ValueError("Upscaling needs input image(s) and a target image_size")
+            if prompt.strip() or aspect_ratio or background or thinking_level:
+                raise ValueError("Upscaling takes no prompt, aspect ratio, background or thinking level")
+            is_edit = False
+
         logger.info(
             "ImageGenerationService.generate: run_id=%s model=%s prompt_len=%d inputs=%d edit=%s",
             context.run_id, model_id, len(prompt), len(input_images or []), is_edit,
@@ -143,6 +184,7 @@ class ImageGenerationService:
                 image_size=image_size,
                 background=background,
                 thinking_level=thinking_level,
+                task=task,
             )
         except ImageGenerationError as exc:
             duration_ms = int((time.perf_counter() - t0) * 1000)
@@ -184,6 +226,8 @@ class ImageGenerationService:
             image_size=image_size,
             background=background,
             thinking_level=thinking_level,
+            masked=masked,
+            task=task,
         )
 
         logger.info(
@@ -199,6 +243,26 @@ class ImageGenerationService:
             height=height,
             cost_usd=cost,
             is_edit=is_edit,
+            masked=masked,
+            task=task,
+        )
+
+    def upscale(
+        self,
+        image: InputImage,
+        model_id: str,
+        context: RunContext | None = None,
+        *,
+        image_size: str,
+    ) -> ImageGenerationResult:
+        """Enlarge *image* to ``image_size`` without changing its content."""
+        return self.generate(
+            "",
+            model_id,
+            context=context,
+            input_images=[InputImage(data=image.data, mime_type=image.mime_type)],
+            image_size=image_size,
+            task=TASK_UPSCALE,
         )
 
     def _client(self):
@@ -236,6 +300,7 @@ class ImageGenerationService:
         image_size=None,
         background=None,
         thinking_level=None,
+        task=None,
     ):
         """Call Gemini generate_content with the image response modality.
 
@@ -245,7 +310,8 @@ class ImageGenerationService:
 
         client = self._client()
 
-        contents: list = [prompt]
+        # An upscale has no prompt (the API rejects text there).
+        contents: list = [prompt] if prompt else []
         for img in input_images:
             contents.append(types.Part.from_bytes(data=img.data, mime_type=img.mime_type))
 
@@ -267,7 +333,9 @@ class ImageGenerationService:
             config_kwargs["thinking_config"] = types.ThinkingConfig(
                 thinking_level=thinking_level.upper()
             )
-        http_options = _request_http_options(image_size, background)
+        http_options = _request_http_options(
+            image_size, background, task=task, raw_contents=_raw_contents(prompt, input_images)
+        )
         if http_options:
             config_kwargs["http_options"] = types.HttpOptions(**http_options)
 
@@ -289,23 +357,56 @@ class ImageGenerationService:
 # ---------------------------------------------------------------------------
 
 
-def _request_http_options(image_size, background) -> dict:
+def _raw_contents(prompt, input_images):
+    """The request ``contents`` as raw JSON when an input image carries a
+    masked-edit role, else ``None`` (the typed contents are sent as they are).
+
+    The pinned SDK's ``Part`` has no ``image_metadata``, so the roles can only
+    travel as raw JSON, which replaces the typed ``contents`` wholesale (the SDK
+    merges dicts but overwrites lists).
+    """
+    if not any(img.role in _REFERENCE_TYPES for img in input_images):
+        return None
+    parts: list = [{"text": prompt}] if prompt else []
+    for img in input_images:
+        part: dict = {
+            "inlineData": {
+                "mimeType": img.mime_type,
+                "data": base64.b64encode(img.data).decode("ascii"),
+            }
+        }
+        if img.role in _REFERENCE_TYPES:
+            part["imageMetadata"] = {"referenceType": _REFERENCE_TYPES[img.role]}
+        parts.append(part)
+    return [{"role": "user", "parts": parts}]
+
+
+def _request_http_options(image_size, background, *, task=None, raw_contents=None) -> dict:
     """Per-request ``HttpOptions`` kwargs (empty = the client's own).
 
-    The pinned google-genai (2.x) has no ``ImageConfig.background``, so a
-    transparent background goes in as raw request JSON, which the SDK merges
-    into the body next to the typed ``imageConfig`` fields (verified live with
-    an aspect ratio, 2026-12-15). Replace with the typed field once the SDK is
-    bumped.
+    The pinned google-genai (2.x) has no ``ImageConfig.background`` /
+    ``ImageConfig.task`` and no ``Part.image_metadata`` (all arrive in 3.8.0),
+    so a transparent background, the upscale task and masked-edit roles go in
+    as raw request JSON, which the SDK merges into the body next to the typed
+    fields (each verified live on Vertex, 2026-12-15). Replace with the typed
+    fields once the SDK is bumped.
     """
     options: dict = {}
     if image_size in _LARGE_IMAGE_SIZES:
         options["timeout"] = _IMAGE_GEN_LARGE_TIMEOUT_MS
+    image_config: dict = {}
     if background == BACKGROUND_TRANSPARENT:
+        image_config["background"] = "TRANSPARENT"
+    if task == TASK_UPSCALE:
+        image_config["task"] = "UPSCALE"
+    extra_body: dict = {}
+    if image_config:
+        extra_body["generationConfig"] = {"imageConfig": image_config}
+    if raw_contents:
+        extra_body["contents"] = raw_contents
+    if extra_body:
         options.setdefault("timeout", _IMAGE_GEN_TIMEOUT_MS)
-        options["extra_body"] = {
-            "generationConfig": {"imageConfig": {"background": "TRANSPARENT"}}
-        }
+        options["extra_body"] = extra_body
     return options
 
 
