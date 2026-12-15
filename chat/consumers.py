@@ -2534,6 +2534,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 user_metadata = {}
                 if attachment_ids:
                     user_metadata["attachment_ids"] = attachment_ids
+                # The user painted an area of an image to change (mask painter).
+                image_edit = await self._resolve_image_edit(data.get("image_edit"), thread)
+                if image_edit:
+                    user_metadata["image_edit"] = image_edit
                 user_message = await self._create_message(
                     thread, "user", content, metadata=user_metadata or None,
                 )
@@ -5577,6 +5581,33 @@ class ChatConsumer(AsyncWebsocketConsumer):
         }
 
     @database_sync_to_async
+    def _resolve_image_edit(self, raw, thread):
+        """Validate a client ``image_edit`` ({image, mask}) for this thread.
+
+        Returns ``{"image": <uuid>, "mask": <uuid>}`` or ``None``. The mask must
+        be one stored for this thread (``chat_upload_image_mask``) and the image
+        one the user may access; anything else is dropped, so a stale or forged
+        pair never reaches the model.
+        """
+        from chat.assets import user_can_access_asset
+        from chat.models import Asset
+
+        if not isinstance(raw, dict):
+            return None
+        ids = _valid_uuids([raw.get("image"), raw.get("mask")])
+        if len(ids) != 2:
+            return None
+        image_id, mask_id = ids
+        mask = Asset.objects.filter(id=mask_id, thread=thread, role=Asset.ROLE_MASK).first()
+        image = Asset.objects.filter(
+            id=image_id, kind=Asset.KIND_IMAGE, role=Asset.ROLE_EMBEDDED
+        ).first()
+        if mask is None or image is None or not user_can_access_asset(self.user, image):
+            logger.warning("image_edit dropped: thread=%s image=%s mask=%s", thread.id, image_id, mask_id)
+            return None
+        return {"image": str(image.id), "mask": str(mask.id)}
+
+    @database_sync_to_async
     def _link_attachments(self, attachment_ids, thread, message):
         from chat.models import ChatAttachment
 
@@ -6463,6 +6494,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 content = build_tool_result_stub(name, args)
             elif m.role == "tool" and m.tool_call_id and between_turn_trim:
                 raw_results.append((m.tool_call_id, content))
+            elif m.role == "user" and m.metadata and m.metadata.get("image_edit"):
+                # The area the user painted on an image: the same marker every
+                # turn (stored content stays what the user typed).
+                from chat.services import image_edit_marker
+
+                edit = m.metadata["image_edit"]
+                content = f"{content}\n\n{image_edit_marker(edit.get('image'), edit.get('mask'))}"
             msg_dict = {
                 "role": m.role,
                 # Coerce NULL content (e.g. an assistant message with only

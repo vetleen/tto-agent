@@ -60,6 +60,14 @@ class ChatGenerateImageInput(ReasonBaseModel):
         "(fast; simple edits and drafts), 'medium' (default) or 'high' (dense text, "
         "precise multi-object layouts). Omit unless one of those cases applies.",
     )
+    mask: str | None = Field(
+        default=None,
+        description="Only when the user's message carries an '[Edit marked area of "
+        "[[image:<uuid>|]] using mask <mask-id>]' marker: pass that <mask-id> here and "
+        "that one image token in input_images. Only the area the user marked is changed; "
+        "the rest of the image is kept. Describe what should appear in the marked area. "
+        "Never invent a mask id.",
+    )
 
 
 class ChatGenerateImageTool(ContextAwareTool):
@@ -76,6 +84,8 @@ class ChatGenerateImageTool(ContextAwareTool):
         if not status:
             return None
         if status == "ok":
+            if result.get("masked"):
+                return "Edited image area"
             return "Edited image" if result.get("is_edit") else "Generated image"
         return "Image generation failed"
 
@@ -97,12 +107,10 @@ class ChatGenerateImageTool(ContextAwareTool):
         size: str | None = None,
         background: str | None = None,
         effort: str | None = None,
+        mask: str | None = None,
         **kwargs,
     ) -> str:
         from chat.assets import image_token, store_thread_image
-        from chat.models import ChatThread
-        from core.preferences import get_preferences
-        from llm.image_generation_registry import get_image_generation_model_info
         from llm.service.image_generation_service import (
             ImageGenerationError,
             get_image_generation_service,
@@ -112,24 +120,12 @@ class ChatGenerateImageTool(ContextAwareTool):
             raise ValueError("chat_generate_image requires a non-empty 'prompt'")
 
         context = self.context
-        user = _resolve_user(context)
-        if user is None:
-            return json.dumps({"status": "error", "message": "No user in context."})
-
-        prefs = get_preferences(user)
-        model_id = prefs.image_model
-        if not model_id:
-            return json.dumps(
-                {"status": "error", "message": "Image generation is not enabled for this account."}
-            )
-
-        thread = _resolve_thread(context)
-        if thread is None:
-            return json.dumps({"status": "error", "message": "Could not resolve the conversation."})
+        user, model_id, info, thread, setup_error = _tool_setup(context)
+        if setup_error:
+            return json.dumps({"status": "error", "message": setup_error})
 
         # Validate against the configured model's capabilities up front so the
         # agent gets an actionable error (and can retry) instead of a provider 400.
-        info = get_image_generation_model_info(model_id)
         if info is not None:
             aspect_ratio = (aspect_ratio or "").strip() or None
             if aspect_ratio and aspect_ratio not in info.supported_aspect_ratios:
@@ -158,11 +154,29 @@ class ChatGenerateImageTool(ContextAwareTool):
 
         # Resolve any input images (edit / reference). Skip refs the user can't
         # access or that don't resolve, rather than failing the whole call.
-        resolved_inputs = []
-        for ref in input_images or []:
-            img = _resolve_input_image(ref, user)
-            if img is not None:
-                resolved_inputs.append(img)
+        input_assets = [
+            asset
+            for asset in (_resolve_asset(ref, user) for ref in input_images or [])
+            if asset is not None
+        ]
+        mask = (mask or "").strip() or None
+        if mask:
+            # A masked edit: the base image decides the shape, the mask the area.
+            mask_input, size, mask_error = _resolve_mask(
+                mask, input_assets, info, thread, user, size
+            )
+            if mask_error:
+                return json.dumps({"status": "error", "message": mask_error})
+            aspect_ratio = None
+            resolved_inputs = [_asset_input(input_assets[0], role="base"), mask_input]
+            if resolved_inputs[0] is None:
+                return json.dumps(
+                    {"status": "error", "message": "The image to edit can no longer be opened."}
+                )
+        else:
+            resolved_inputs = [
+                img for img in (_asset_input(asset) for asset in input_assets) if img is not None
+            ]
 
         service = get_image_generation_service()
         try:
@@ -221,6 +235,7 @@ class ChatGenerateImageTool(ContextAwareTool):
             {
                 "status": "ok",
                 "is_edit": result.is_edit,
+                "masked": result.masked,
                 "token": token,
                 "width": result.width,
                 "height": result.height,
@@ -314,32 +329,215 @@ def _resolve_thread(context):
         return None
 
 
-def _resolve_input_image(ref: str, user):
-    """Resolve an [[image:uuid|...]] token (or bare uuid) to an InputImage the
-    user may access, or None."""
+def _resolve_asset(ref: str, user, *, role: str | None = None):
+    """Resolve an [[image:uuid|...]] token (or bare uuid) to an Asset the user
+    may access, or None. ``role`` defaults to an ordinary picture: an edit mask
+    or a page render is never a valid image reference."""
     m = _UUID_RE.search(ref or "")
     if not m:
         return None
-    from chat.assets import image_asset_source
+    from chat.assets import user_can_access_asset
     from chat.models import Asset
-    from chat.views import _user_can_access_asset
-    from llm.service.image_generation_service import InputImage
 
     try:
         asset = Asset.objects.get(id=m.group(0))
     except (Asset.DoesNotExist, ValueError):
         return None
-    if not _user_can_access_asset(user, asset):
+    if asset.role != (role or Asset.ROLE_EMBEDDED):
         return None
+    if not user_can_access_asset(user, asset):
+        return None
+    return asset
+
+
+def _asset_input(asset, *, role: str = "reference"):
+    """The asset's bytes as an InputImage, or None when they can't be read."""
+    from chat.assets import image_asset_source
+    from llm.service.image_generation_service import InputImage
+
     source, ct = image_asset_source(asset)
     if source is None:
         return None
     try:
         with source.open("rb") as f:
-            return InputImage(data=f.read(), mime_type=ct or "image/png")
+            return InputImage(data=f.read(), mime_type=ct or "image/png", role=role)
     except Exception:
         return None
 
 
+def _resolve_input_image(ref: str, user):
+    """Resolve an [[image:uuid|...]] token (or bare uuid) to an InputImage the
+    user may access, or None."""
+    asset = _resolve_asset(ref, user)
+    return _asset_input(asset) if asset is not None else None
+
+
+def _resolve_mask(mask_ref, input_assets, info, thread, user, size):
+    """Check a masked edit and load its mask.
+
+    Returns ``(mask_input, size, error)``. The mask must be one the user painted
+    in this conversation, for an image of the same dimensions as the single
+    input image. Without an explicit ``size`` the output follows the base (2K
+    for a base larger than 1K), so an edit doesn't shrink the picture.
+    """
+    from chat.assets import image_asset_size
+    from chat.models import Asset
+
+    if info is None or not info.supports_mask:
+        return None, size, (
+            "The image model can't edit a marked area. Omit 'mask' and describe the "
+            "change in the prompt instead."
+        )
+    if len(input_assets) != 1:
+        return None, size, (
+            "A marked-area edit takes exactly one image in input_images: the one "
+            "named in the user's '[Edit marked area ...]' marker."
+        )
+    mask_asset = _resolve_asset(mask_ref, user, role=Asset.ROLE_MASK)
+    if mask_asset is None or mask_asset.thread_id != thread.id:
+        return None, size, (
+            "That mask id isn't one from this conversation. Use the id from the "
+            "user's '[Edit marked area ...]' marker, or omit 'mask'."
+        )
+    base_size = image_asset_size(input_assets[0])
+    if base_size is None or base_size != (mask_asset.width, mask_asset.height):
+        return None, size, (
+            "That mask was painted on a different image. Pass the image named in "
+            "the same '[Edit marked area ...]' marker."
+        )
+    if size == "4K":
+        return None, size, "A marked-area edit is limited to 2K. Omit 'size'."
+    if size is None and base_size[0] * base_size[1] > 1024 * 1024 * 13 // 10:
+        size = "2K" if "2K" in info.supported_image_sizes else None
+    mask_input = _asset_input(mask_asset, role="mask")
+    if mask_input is None:
+        return None, size, "The marked area can no longer be opened. Ask the user to mark it again."
+    return mask_input, size, None
+
+
+def _tool_setup(context):
+    """Shared start of the image tools: ``(user, model_id, info, thread, error)``."""
+    from core.preferences import get_preferences
+    from llm.image_generation_registry import get_image_generation_model_info
+
+    user = _resolve_user(context)
+    if user is None:
+        return None, None, None, None, "No user in context."
+    model_id = get_preferences(user).image_model
+    if not model_id:
+        return user, None, None, None, "Image generation is not enabled for this account."
+    thread = _resolve_thread(context)
+    if thread is None:
+        return user, model_id, None, None, "Could not resolve the conversation."
+    return user, model_id, get_image_generation_model_info(model_id), thread, None
+
+
+class ChatUpscaleImageInput(ReasonBaseModel):
+    image: str = Field(
+        description="The [[image:<uuid>|...]] token of the image to enlarge (one you "
+        "generated, or a data-room image you viewed).",
+    )
+    size: str = Field(
+        default="2K",
+        description="Target size: '2K' (default) or '4K'.",
+    )
+
+
+class ChatUpscaleImageTool(ContextAwareTool):
+    """Enlarge an existing image to a higher resolution without changing it."""
+
+    name: str = "chat_upscale_image"
+    section: str = "skills"
+    audience: str = "main"
+    start_label: str = "Upscaling image..."
+    end_label: str = "Upscaled image"
+
+    def end_label_for_result(self, result: dict) -> str | None:
+        status = result.get("status")
+        if not status:
+            return None
+        return "Upscaled image" if status == "ok" else "Image upscaling failed"
+
+    description: str = (
+        "Enlarge an existing image to a higher resolution (2K or 4K) without changing "
+        "what it shows — for print, large slides, or when the user asks for a sharper or "
+        "bigger version. Pass the image's [[image:<uuid>|...]] token. You get back a new "
+        "token; embed it in your reply. To change the picture itself, use "
+        "chat_generate_image instead."
+    )
+    args_schema: type[BaseModel] = ChatUpscaleImageInput
+
+    def _run(self, image: str, size: str = "2K", **kwargs) -> str:
+        from django.conf import settings
+
+        from chat.assets import image_token, store_thread_image
+        from llm.image_generation_registry import image_size_allowed
+        from llm.service.image_generation_service import (
+            ImageGenerationError,
+            get_image_generation_service,
+        )
+
+        context = self.context
+        user, model_id, info, thread, setup_error = _tool_setup(context)
+        if setup_error:
+            return json.dumps({"status": "error", "message": setup_error})
+        if info is None or not info.supports_upscale:
+            return json.dumps(
+                {"status": "error", "message": "The image model in use can't upscale images."}
+            )
+
+        size = (size or "2K").strip().upper()
+        max_size = getattr(settings, "IMAGE_MAX_SIZE", "4K")
+        allowed = [
+            s for s in info.supported_image_sizes if s != "1K" and image_size_allowed(s, max_size)
+        ]
+        if size not in allowed:
+            return json.dumps({
+                "status": "error",
+                "message": f"Size '{size}' isn't available. Supported: {', '.join(allowed) or 'none'}.",
+            })
+
+        asset = _resolve_asset(image, user)
+        source = _asset_input(asset) if asset is not None else None
+        if source is None:
+            return json.dumps({
+                "status": "error",
+                "message": "That image wasn't found. Pass an [[image:<uuid>|]] token from this conversation.",
+            })
+
+        try:
+            result = get_image_generation_service().upscale(
+                source, model_id, context=context, image_size=size
+            )
+        except ImageGenerationError as exc:
+            return json.dumps({"status": "error", "message": str(exc)})
+        except Exception as exc:  # transport / API failure
+            logger.exception("chat_upscale_image failed")
+            return json.dumps({"status": "error", "message": f"Image upscaling failed: {exc}"})
+
+        upscaled = store_thread_image(
+            thread,
+            img_bytes=result.img_bytes,
+            content_type=result.media_type,
+            description=(asset.description or "")[:500],
+            alt_text=asset.alt_text or "",
+            created_by=user,
+        )
+        token = image_token(upscaled.id, "")
+        # No inline preview: the picture is the one the model already saw, and a
+        # 4K image would spend the turn's attachment budget for nothing.
+        return json.dumps({
+            "status": "ok",
+            "token": token,
+            "width": result.width,
+            "height": result.height,
+            "message": (
+                "Upscaled image ready (same picture, higher resolution). Embed this "
+                f"token in your reply to show it to the user: {token}"
+            ),
+        })
+
+
 _registry = get_tool_registry()
 _registry.register_tool(ChatGenerateImageTool())
+_registry.register_tool(ChatUpscaleImageTool())

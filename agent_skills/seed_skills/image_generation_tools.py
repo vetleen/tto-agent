@@ -35,6 +35,22 @@ that token into your reply to show it to the user.
 As a general rule, generate ONCE and present the result; don't regenerate or iterate
 on your own unless the user asks (or the image clearly missed what was requested).
 
+## Editing a marked area:
+
+When the user's message ends with a marker like
+`[Edit marked area of [[image:<uuid>|]] using mask <mask-id>]`, they painted over part
+of that image and want only that part changed. Call `chat_generate_image` with that one
+image token in `input_images`, `mask` set to the mask id, and a prompt that says what
+should appear in the marked area. The rest of the picture is kept as it is. Leave out
+`aspect_ratio` and the house style. Never make up a mask id; without a marker, edit
+with the prompt alone.
+
+## Upscaling:
+
+`chat_upscale_image` enlarges an existing image to 2K or 4K without changing what it
+shows. Use it when the user wants a sharper, bigger or print-ready version of an image
+they already like — not to change the picture.
+
 ## Options:
 
 All optional, and not every image model offers them — if the tool says an option isn't
@@ -73,6 +89,6 @@ them vertically instead. The image renders inline in the preview and the chat, a
 Do NOT write markdown image syntax such as `![caption](file.png)` — it does not render and is stripped out. Never invent a token uuid — only use one a tool gave you.
 
 """,
-    "tool_names": ["chat_generate_image"],
+    "tool_names": ["chat_generate_image", "chat_upscale_image"],
     "kind": "toolkit",
 }

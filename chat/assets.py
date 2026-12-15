@@ -282,6 +282,102 @@ def store_thread_image(
     return asset
 
 
+# A masked edit is capped at the provider's 2K tier (2048 x 2048 worth of
+# pixels at any aspect ratio, with a little slack for rounding), and needs a
+# base of at least 512 px a side.
+MASK_BASE_MAX_PIXELS = 2048 * 2048 * 11 // 10
+MASK_BASE_MIN_SIDE = 512
+MASK_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+class ImageMaskError(ValueError):
+    """The mask or its base image can't be used; ``str()`` is user-facing."""
+
+
+def image_asset_size(asset):
+    """``(width, height)`` of an image asset as displayed (EXIF orientation
+    applied), or ``None`` when its bytes can't be read as an image."""
+    from PIL import Image, ImageOps
+
+    source, _ct = image_asset_source(asset)
+    if source is None:
+        return None
+    try:
+        with source.open("rb") as fh, Image.open(fh) as im:
+            return ImageOps.exif_transpose(im).size
+    except Exception:
+        return None
+
+
+def store_thread_mask(thread, base_asset, mask_bytes, *, created_by=None):
+    """Validate a painted edit mask for *base_asset* and store it as a
+    thread-owned ``role=mask`` Asset; return the asset.
+
+    The upload is a PNG the size of the base image; anything lighter than
+    mid-grey counts as "edit here". It is stored as a strict black/white PNG
+    (what the image model expects). Raises ``ImageMaskError`` with a message
+    for the user.
+    """
+    import io
+
+    from django.core.files.base import ContentFile
+    from PIL import Image
+
+    from chat.models import Asset
+
+    if len(mask_bytes) > MASK_MAX_UPLOAD_BYTES:
+        raise ImageMaskError("The marked area could not be saved (the mask is too large).")
+    base_size = image_asset_size(base_asset)
+    if base_size is None:
+        raise ImageMaskError("That image can no longer be opened.")
+    width, height = base_size
+    if min(width, height) < MASK_BASE_MIN_SIDE:
+        raise ImageMaskError(
+            f"The image is too small to edit by area (it needs at least {MASK_BASE_MIN_SIDE} px a side)."
+        )
+    if width * height > MASK_BASE_MAX_PIXELS:
+        raise ImageMaskError("Editing by area works on images up to 2K. This one is larger.")
+
+    try:
+        with Image.open(io.BytesIO(mask_bytes)) as im:
+            if im.format != "PNG":
+                raise ImageMaskError("The marked area must be a PNG.")
+            if im.size != (width, height):
+                raise ImageMaskError("The marked area does not match the image's size.")
+            # Flatten any alpha onto black first: a transparent pixel is "keep".
+            rgba = im.convert("RGBA")
+            flat = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+            flat.alpha_composite(rgba)
+            binary = flat.convert("L").point(lambda v: 255 if v > 127 else 0)
+    except ImageMaskError:
+        raise
+    except Exception as exc:
+        raise ImageMaskError("The marked area could not be read.") from exc
+    if binary.getextrema()[1] == 0:
+        raise ImageMaskError("Nothing is marked. Paint over the part to change first.")
+
+    out = io.BytesIO()
+    binary.save(out, "PNG", optimize=True)
+    data = out.getvalue()
+    sha = hashlib.sha256(data).hexdigest()
+    existing = Asset.objects.filter(thread=thread, sha256=sha, role=Asset.ROLE_MASK).first()
+    if existing is not None:
+        return existing
+    asset = Asset(
+        thread=thread,
+        role=Asset.ROLE_MASK,
+        content_type="image/png",
+        size_bytes=len(data),
+        width=width,
+        height=height,
+        sha256=sha,
+        description=f"Edit mask for image {base_asset.id}",
+        created_by=created_by,
+    )
+    asset.blob.save(f"{asset.id}.png", ContentFile(data), save=True)
+    return asset
+
+
 def store_slide_set_image(slide_set, *, img_bytes, content_type="image/png", dedupe=True):
     """Persist a rendered slide PNG as an Asset scoped to a deck (SlideSet).
 

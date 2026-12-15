@@ -22,6 +22,14 @@ logger = logging.getLogger(__name__)
 AUTO_MODEL_LABEL = "Automatic (beta)"
 
 
+def _image_mask_enabled(prefs) -> bool:
+    """True when the user's image model can edit a painted area."""
+    from llm.image_generation_registry import get_image_generation_model_info
+
+    info = get_image_generation_model_info(getattr(prefs, "image_model", "") or "")
+    return bool(info and info.supports_mask)
+
+
 def _get_accessible_data_rooms(user):
     """Return data rooms the user owns, each annotated with its active
     (non-archived) document count for display in the attach modal."""
@@ -1047,6 +1055,8 @@ def chat_home(request):
             "pending_initial_turn": pending_initial_turn,
             "draft_input": draft_input,
             "pending_attachments": pending_attachments,
+            # "Edit area" in the image lightbox (the image model takes a mask).
+            "image_mask_enabled": _image_mask_enabled(prefs),
             "allow_agent_attach_skills": prefs.allow_agent_attach_skills,
             # Chime when a turn ends while the user is away (Notifications settings).
             "reply_sound_enabled": prefs.reply_sound_enabled,
@@ -2099,6 +2109,52 @@ def upload_attachments(request, thread_id):
         dispatch_after_commit(att)
 
     return JsonResponse({"attachments": results, "warnings": warnings})
+
+
+@login_required
+@require_POST
+def upload_image_mask(request, thread_id):
+    """Store the area the user painted over an image, for a masked edit.
+
+    POST ``asset_id`` (the image) + ``mask`` (a PNG the image's size, painted
+    area white). Returns ``{"mask_id", "asset_id"}``; the page sends both back
+    with the next message (``image_edit``) and the assistant passes them to
+    ``chat_generate_image``.
+    """
+    from django.core.exceptions import ValidationError
+
+    from chat.assets import MASK_MAX_UPLOAD_BYTES, ImageMaskError, store_thread_mask
+    from chat.models import Asset
+    from core.preferences import get_preferences
+
+    thread = get_object_or_404(ChatThread, id=thread_id, created_by=request.user)
+
+    if not _image_mask_enabled(get_preferences(request.user)):
+        return JsonResponse(
+            {"error": "The image model in use can't edit a marked area."}, status=400
+        )
+
+    try:
+        asset = Asset.objects.get(id=request.POST.get("asset_id") or "")
+    except (Asset.DoesNotExist, ValueError, ValidationError):
+        return JsonResponse({"error": "Image not found."}, status=404)
+    if (
+        asset.kind != Asset.KIND_IMAGE
+        or asset.role != Asset.ROLE_EMBEDDED
+        or not _user_can_access_asset(request.user, asset)
+    ):
+        return JsonResponse({"error": "Image not found."}, status=404)
+
+    upload = request.FILES.get("mask")
+    if upload is None:
+        return JsonResponse({"error": "No marked area was sent."}, status=400)
+    if upload.size > MASK_MAX_UPLOAD_BYTES:
+        return JsonResponse({"error": "The marked area is too large to save."}, status=400)
+    try:
+        mask = store_thread_mask(thread, asset, upload.read(), created_by=request.user)
+    except ImageMaskError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse({"mask_id": str(mask.id), "asset_id": str(asset.id)})
 
 
 @login_required

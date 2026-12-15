@@ -1726,6 +1726,13 @@ def attachment_marker(number: int, att, *, still_processing: bool = False) -> st
     return f"[Attached: #{number} {att.original_filename} ({label})]"
 
 
+def image_edit_marker(image_id, mask_id) -> str:
+    """The in-history marker for a user message sent with a painted edit area
+    (``ChatMessage.metadata["image_edit"]``): names the image and the mask the
+    assistant passes to ``chat_generate_image``."""
+    return f"[Edit marked area of [[image:{image_id}|]] using mask {mask_id}]"
+
+
 def build_canvas_ingress_manifests(thread_id, selected_tool_names, *, message_limit=20):
     """Build the (# Your messages, # Attachments) dynamic-context manifests.
 

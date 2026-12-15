@@ -10,6 +10,9 @@ from django.conf import settings as django_settings
 
 logger = logging.getLogger(__name__)
 
+# Tools that call the image model: withheld when no image model resolves.
+IMAGE_MODEL_TOOLS = frozenset({"chat_generate_image", "chat_upscale_image"})
+
 DEFAULT_MAX_CONTEXT_TOKENS = 200_000
 # Floor: below this a single tool result (document_read ~6k tok, a search window,
 # a native asset) can consume the whole budget → constant summarization thrash and
@@ -670,14 +673,14 @@ def get_preferences(user) -> ResolvedPreferences:
     )
 
     allowed_tools = base_allowed
-    # chat_generate_image now lives behind the image_generation_tools skill
-    # (section="skills"), but still requires a configured image model. Strip it
-    # from any enabled skill's resolved tools when no model resolves, so an
+    # The image tools live behind the image_generation_tools skill
+    # (section="skills"), but still require a configured image model. Strip
+    # them from any enabled skill's resolved tools when no model resolves, so an
     # active skill can't surface a dead tool. Org tool toggles above still apply.
     if not image_model:
         for _entry in allowed_skills:
             _entry["tool_names"] = [
-                t for t in _entry["tool_names"] if t != "chat_generate_image"
+                t for t in _entry["tool_names"] if t not in IMAGE_MODEL_TOOLS
             ]
 
     # Resolve subagent settings

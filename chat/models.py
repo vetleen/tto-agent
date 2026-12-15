@@ -958,6 +958,10 @@ class Asset(models.Model):
     # never tokenized, served to the model by document_view_native).
     ROLE_EMBEDDED = "embedded"
     ROLE_PAGE_RENDER = "page_render"
+    # A thread-owned edit mask the user painted over an image (binary PNG the
+    # size of that image: white = change, black = keep). Input to
+    # chat_generate_image only: never tokenized, never shown to users.
+    ROLE_MASK = "mask"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
@@ -1025,7 +1029,11 @@ class Asset(models.Model):
     )
     role = models.CharField(
         max_length=16,
-        choices=[(ROLE_EMBEDDED, ROLE_EMBEDDED), (ROLE_PAGE_RENDER, ROLE_PAGE_RENDER)],
+        choices=[
+            (ROLE_EMBEDDED, ROLE_EMBEDDED),
+            (ROLE_PAGE_RENDER, ROLE_PAGE_RENDER),
+            (ROLE_MASK, ROLE_MASK),
+        ],
         default=ROLE_EMBEDDED,
         db_index=True,
     )

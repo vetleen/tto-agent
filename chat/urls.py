@@ -24,6 +24,7 @@ urlpatterns = [
     path("api/canvas-imports/<uuid:job_id>/status/", views.canvas_import_status, name="chat_canvas_import_status"),
     path("api/threads/<uuid:thread_id>/canvas/save-to-data-room/", views.canvas_save_to_data_room, name="canvas_save_to_data_room"),
     path("api/threads/<uuid:thread_id>/canvas/<int:canvas_id>/save-to-data-room/", views.canvas_save_to_data_room, name="canvas_save_to_data_room_by_id"),
+    path("api/threads/<uuid:thread_id>/image-mask/", views.upload_image_mask, name="chat_upload_image_mask"),
     path("asset/<uuid:asset_id>/", views.serve_image_asset, name="chat_image_asset"),
     path("file/<uuid:asset_id>/", views.serve_file_asset, name="chat_file_asset"),
     path("file/<uuid:asset_id>/meta/", views.serve_file_asset_meta, name="chat_file_asset_meta"),
