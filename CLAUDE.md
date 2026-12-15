@@ -213,6 +213,40 @@ placeholder). Every report takes `--direction` (default `legacy_shadow`).
 All shadows are side-effect free: ids, hashes and numbers only, their own `LLMCallLog` rows, never a
 verdict, event, tag, chunk or version change.
 
+## Image Generation
+
+`llm/image_generation_registry.py` holds one `ImageGenModelInfo` per image model; **what a model
+can be asked for is a registry flag, never a model-name check**: `price_per_image_by_size` (its
+keys are the offered sizes; cost follows the requested size), `supports_transparency`,
+`thinking_levels`, `supports_mask`, `supports_upscale`. Only Nano Banana 3 sets them; the 3.1
+models take a prompt, input images and an aspect ratio. `ImageGenerationService.generate` raises
+`ValueError` for an option the model lacks; `chat/image_tools.py` checks first and returns an
+actionable tool error. `IMAGE_MAX_SIZE` (default `4K`) caps the size system-wide. Options, `masked`
+and `task` land in the call's `LLMCallLog.response_metadata`.
+
+**Raw JSON until the SDK bump.** The pinned `google-genai` 2.x has no `ImageConfig.background` /
+`.task` and no `Part.image_metadata`, so a transparent background, the upscale task and the
+masked-edit roles go in through `HttpOptions.extra_body` (`_request_http_options`,
+`_raw_contents`; the SDK merges dicts and replaces lists). The typed fields arrive in 3.8.0, which
+needs `langchain-google-genai` ≥ 4.4.3 and `langchain-core` ≥ 1.7.5 (every provider's chat path),
+so the bump is its own piece of work.
+
+**Marked-area edits.** In the image lightbox, "Edit area" (`static/js/image-mask-painter.js`, shown
+when the user's image model has `supports_mask`) paints strokes on a canvas the image's natural
+size and posts a black/white PNG to `chat_upload_image_mask`. `chat.assets.store_thread_mask`
+checks it (PNG, the base image's exact size, base 512 px a side up to 2K, something marked) and
+stores a thread-owned `Asset` with `role=mask`. The page sends `image_edit: {image, mask}` with the
+next message; the consumer validates the pair (`_resolve_image_edit`) into the message's metadata,
+and `_load_history` appends `chat.services.image_edit_marker` after the user's text on every turn
+(the stored content stays what the user typed). The assistant passes the mask id to
+`chat_generate_image(mask=…)` with that one image. Invariants: a mask is **never tokenized, never
+shown to users and never a plain input image** (`_resolve_asset` only returns `role=embedded`
+unless asked for a mask), and the tool accepts only a mask from the same thread whose size matches
+the image. `chat_upscale_image` enlarges an image to 2K/4K with no prompt and no inline preview.
+Both tools are in the Image Generation Tools toolkit and in `core.preferences.IMAGE_MODEL_TOOLS`
+(withheld when no image model resolves) — **a new tool that calls the image model must be added
+there**.
+
 ## Transcription
 
 Two API paths, two models (`llm/transcription_registry.py`): **file** (`/v1/audio/transcriptions`
