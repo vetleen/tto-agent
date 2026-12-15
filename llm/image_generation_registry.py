@@ -67,6 +67,34 @@ class ImageGenModelInfo:
     supported_aspect_ratios: tuple[str, ...] = field(
         default_factory=lambda: ("1:1", "3:4", "4:3", "9:16", "16:9")
     )
+    # Flat price per requested output size ("1K"/"2K"/"4K"). Its keys are the
+    # sizes the model may be asked for; empty = never send a size (the 1K
+    # default, priced by ``price_per_image``).
+    price_per_image_by_size: dict[str, Decimal] = field(default_factory=dict)
+    # Can return an RGBA PNG with a transparent background on request.
+    supports_transparency: bool = False
+    # Thinking levels the model accepts, lowest first; empty = never send one.
+    thinking_levels: tuple[str, ...] = ()
+    # Region edit from a base image + binary PNG mask, and prompt-less upscaling.
+    supports_mask: bool = False
+    supports_upscale: bool = False
+
+    @property
+    def supported_image_sizes(self) -> tuple[str, ...]:
+        return tuple(self.price_per_image_by_size)
+
+
+# Output sizes in ascending order, for the system-wide ``IMAGE_MAX_SIZE`` cap.
+IMAGE_SIZE_ORDER = ("1K", "2K", "4K")
+
+
+def image_size_allowed(size: str, max_size: str) -> bool:
+    """True when ``size`` is no larger than ``max_size`` (unknown cap = no cap)."""
+    if size not in IMAGE_SIZE_ORDER:
+        return False
+    if max_size not in IMAGE_SIZE_ORDER:
+        return True
+    return IMAGE_SIZE_ORDER.index(size) <= IMAGE_SIZE_ORDER.index(max_size)
 
 
 _IMAGE_GENERATION_MODELS: dict[str, ImageGenModelInfo] = {
@@ -109,6 +137,11 @@ _IMAGE_GENERATION_MODELS: dict[str, ImageGenModelInfo] = {
     # Verified live on Vertex (global) 2026-12-09 with the default ratio and
     # 16:9, 21:9, 2:3, 3:2, 3:4, 1:8; the other six hit launch-week 429s
     # (RESOURCE_EXHAUSTED after one or two images in a row) and are untested.
+    # Sizes, thinking levels and transparency verified live 2026-12-15: 2K =
+    # 1,680 image tokens ($0.0504), 4K = 3,780 ($0.1134, 18 s); each price below
+    # is rounded up for medium thinking like the 1K one. "high" thinking
+    # measured ~2,000 tokens (~$0.015), so a high-effort image is under-counted
+    # by up to ~$0.007. Transparent output is an RGBA PNG.
     "gemini/gemini-nano-banana-3": ImageGenModelInfo(
         display_name="Nano Banana 3",
         provider="google_genai",
@@ -118,6 +151,13 @@ _IMAGE_GENERATION_MODELS: dict[str, ImageGenModelInfo] = {
         max_input_images=14,
         output_format="jpeg",
         supported_aspect_ratios=_GEMINI_31_ASPECT_RATIOS,
+        price_per_image_by_size={
+            "1K": Decimal("0.045"),
+            "2K": Decimal("0.06"),
+            "4K": Decimal("0.125"),
+        },
+        supports_transparency=True,
+        thinking_levels=("minimal", "medium", "high"),
     ),
 }
 
@@ -185,7 +225,9 @@ def get_system_image_default_model() -> str:
 
 __all__ = [
     "IMAGE_MODEL_REPLACEMENTS",
+    "IMAGE_SIZE_ORDER",
     "ImageGenModelInfo",
+    "image_size_allowed",
     "canonical_image_model_id",
     "get_image_generation_model_info",
     "get_image_generation_models",

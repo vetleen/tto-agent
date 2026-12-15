@@ -188,8 +188,13 @@ def calculate_image_generation_cost(
     *,
     input_tokens: Optional[int] = None,
     output_tokens: Optional[int] = None,
+    image_size: Optional[str] = None,
 ) -> Optional[Decimal]:
     """Compute the USD cost of an image-generation call, or *None* if unknown.
+
+    ``image_size`` (``"2K"``, ``"4K"`` ...) selects the model's per-size price
+    when it has one; without it, or for a size the model doesn't list, the
+    flat 1K ``price_per_image`` applies.
 
     Prefers the flat per-image price when the model defines one — Gemini's
     "Nano Banana" family bills a fixed amount per generated image, so
@@ -205,6 +210,10 @@ def calculate_image_generation_cost(
     info = get_image_generation_model_info(model)
     if info is None:
         return None
+
+    # Per-size path: larger outputs carry more image tokens.
+    if image_size and image_size in info.price_per_image_by_size:
+        return info.price_per_image_by_size[image_size] * Decimal(n_images)
 
     # Per-image path (exact for flat-priced models).
     if info.price_per_image is not None:

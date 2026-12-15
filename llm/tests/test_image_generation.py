@@ -321,3 +321,166 @@ class ClientAuthTests(TestCase):
             os.environ.pop("GOOGLE_API_KEY", None)
             with self.assertRaises(LLMProviderError):
                 ImageGenerationService()._client()
+
+
+NB3 = "gemini/gemini-nano-banana-3"
+LITE = "gemini/gemini-3.1-flash-lite-image"
+
+
+class OptionRegistryTests(SimpleTestCase):
+    def test_nano_banana_3_options(self):
+        info = get_image_generation_model_info(NB3)
+        self.assertEqual(info.supported_image_sizes, ("1K", "2K", "4K"))
+        self.assertTrue(info.supports_transparency)
+        self.assertEqual(info.thinking_levels, ("minimal", "medium", "high"))
+        # The 1K size price is the flat price: an unsized call costs the same.
+        self.assertEqual(info.price_per_image_by_size["1K"], info.price_per_image)
+
+    def test_31_models_offer_no_options(self):
+        for model_id in (LITE, "gemini/gemini-3.1-flash-image"):
+            with self.subTest(model=model_id):
+                info = get_image_generation_model_info(model_id)
+                self.assertEqual(info.supported_image_sizes, ())
+                self.assertFalse(info.supports_transparency)
+                self.assertEqual(info.thinking_levels, ())
+                self.assertFalse(info.supports_mask)
+                self.assertFalse(info.supports_upscale)
+
+    def test_image_size_allowed(self):
+        from llm.image_generation_registry import image_size_allowed
+
+        self.assertTrue(image_size_allowed("2K", "4K"))
+        self.assertTrue(image_size_allowed("2K", "2K"))
+        self.assertFalse(image_size_allowed("4K", "2K"))
+        self.assertFalse(image_size_allowed("8K", "4K"))
+        # A cap we don't recognise doesn't block anything.
+        self.assertTrue(image_size_allowed("4K", "huge"))
+
+
+class SizeCostTests(SimpleTestCase):
+    def test_price_by_size(self):
+        self.assertEqual(calculate_image_generation_cost(NB3, image_size="1K"), Decimal("0.045"))
+        self.assertEqual(calculate_image_generation_cost(NB3, image_size="2K"), Decimal("0.06"))
+        self.assertEqual(calculate_image_generation_cost(NB3, image_size="4K"), Decimal("0.125"))
+        self.assertEqual(
+            calculate_image_generation_cost(NB3, n_images=2, image_size="2K"), Decimal("0.12")
+        )
+
+    def test_unlisted_size_falls_back_to_flat_price(self):
+        self.assertEqual(calculate_image_generation_cost(NB3, image_size="8K"), Decimal("0.045"))
+        self.assertEqual(calculate_image_generation_cost(LITE, image_size="2K"), Decimal("0.035"))
+
+
+def _image_response():
+    part = SimpleNamespace(inline_data=SimpleNamespace(data=b"IMG", mime_type="image/png"))
+    return SimpleNamespace(
+        candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))],
+        usage_metadata=None,
+    )
+
+
+class OptionServiceTests(TestCase):
+    """Options reach the service's log row and cost, and are checked per model."""
+
+    def _generate(self, model_id=NB3, **kwargs):
+        svc = ImageGenerationService()
+        ctx = RunContext.create()
+        with patch.object(
+            ImageGenerationService, "_call_gemini", return_value=(b"IMG", "image/png", None)
+        ) as call:
+            result = svc.generate("a leaf", model_id, context=ctx, **kwargs)
+        return result, call, ctx
+
+    def test_options_passed_priced_and_logged(self):
+        from llm.models import LLMCallLog
+
+        result, call, ctx = self._generate(
+            image_size="4K", background="transparent", thinking_level="high"
+        )
+        self.assertEqual(
+            call.call_args.kwargs,
+            {"image_size": "4K", "background": "transparent", "thinking_level": "high"},
+        )
+        self.assertEqual(result.cost_usd, Decimal("0.125"))
+        log = LLMCallLog.objects.get(run_id=ctx.run_id)
+        self.assertEqual(log.cost_usd, Decimal("0.125"))
+        self.assertEqual(log.response_metadata["image_size"], "4K")
+        self.assertEqual(log.response_metadata["background"], "transparent")
+        self.assertEqual(log.response_metadata["thinking_level"], "high")
+
+    def test_no_options_is_unchanged(self):
+        from llm.models import LLMCallLog
+
+        result, call, ctx = self._generate()
+        self.assertEqual(
+            call.call_args.kwargs,
+            {"image_size": None, "background": None, "thinking_level": None},
+        )
+        self.assertEqual(result.cost_usd, Decimal("0.045"))
+        self.assertIsNone(LLMCallLog.objects.get(run_id=ctx.run_id).response_metadata["image_size"])
+
+    def test_unsupported_options_raise_before_the_call(self):
+        cases = [
+            (LITE, {"image_size": "2K"}),
+            (LITE, {"background": "transparent"}),
+            (LITE, {"thinking_level": "high"}),
+            (NB3, {"image_size": "8K"}),
+            (NB3, {"background": "green"}),
+            (NB3, {"thinking_level": "xhigh"}),
+        ]
+        for model_id, kwargs in cases:
+            with self.subTest(model=model_id, **kwargs):
+                svc = ImageGenerationService()
+                with patch.object(ImageGenerationService, "_call_gemini") as call:
+                    with self.assertRaises(ValueError):
+                        svc.generate("x", model_id, **kwargs)
+                call.assert_not_called()
+
+
+class RequestShapeTests(SimpleTestCase):
+    """What ``_call_gemini`` hands the SDK for each option (client faked)."""
+
+    def _config(self, aspect_ratio=None, **kwargs):
+        client = MagicMock()
+        client.models.generate_content.return_value = _image_response()
+        info = get_image_generation_model_info(NB3)
+        with patch.object(ImageGenerationService, "_client", return_value=client):
+            ImageGenerationService()._call_gemini(info, "a leaf", [], aspect_ratio, **kwargs)
+        return client.models.generate_content.call_args.kwargs["config"]
+
+    def test_plain_call_sends_no_options(self):
+        config = self._config()
+        self.assertIsNone(config.image_config)
+        self.assertIsNone(config.thinking_config)
+        self.assertIsNone(config.http_options)
+
+    def test_size_and_aspect_ratio(self):
+        config = self._config("16:9", image_size="2K")
+        self.assertEqual(config.image_config.image_size, "2K")
+        self.assertEqual(config.image_config.aspect_ratio, "16:9")
+        self.assertIsNone(config.http_options)
+
+    def test_4k_gets_the_long_timeout(self):
+        config = self._config(image_size="4K")
+        self.assertEqual(config.image_config.image_size, "4K")
+        self.assertEqual(config.http_options.timeout, 300_000)
+        self.assertIsNone(config.http_options.extra_body)
+
+    def test_thinking_level(self):
+        config = self._config(thinking_level="minimal")
+        self.assertEqual(config.thinking_config.thinking_level.value, "MINIMAL")
+
+    def test_transparent_background_is_raw_body_json(self):
+        config = self._config("1:1", background="transparent")
+        self.assertEqual(
+            config.http_options.extra_body,
+            {"generationConfig": {"imageConfig": {"background": "TRANSPARENT"}}},
+        )
+        # The per-request options must not drop the client's timeout.
+        self.assertEqual(config.http_options.timeout, 120_000)
+        self.assertEqual(config.image_config.aspect_ratio, "1:1")
+
+    def test_transparent_4k_keeps_the_long_timeout(self):
+        config = self._config(image_size="4K", background="transparent")
+        self.assertEqual(config.http_options.timeout, 300_000)
+        self.assertIsNotNone(config.http_options.extra_body)

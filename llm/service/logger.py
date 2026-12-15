@@ -581,6 +581,9 @@ def log_image_generation(
     input_tokens: "int | None" = None,
     output_tokens: "int | None" = None,
     total_tokens: "int | None" = None,
+    image_size: "str | None" = None,
+    background: "str | None" = None,
+    thinking_level: "str | None" = None,
 ) -> None:
     """Write a SUCCESS log entry for an image-generation call. Never raises.
 
@@ -619,6 +622,11 @@ def log_image_generation(
                 "height": height,
                 "n_images": n_images,
                 "is_edit": is_edit,
+                # Requested options (None = the model's default); the cost
+                # above depends on image_size.
+                "image_size": image_size,
+                "background": background,
+                "thinking_level": thinking_level,
             },
         )
     except Exception:

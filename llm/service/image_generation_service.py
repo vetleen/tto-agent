@@ -36,6 +36,12 @@ logger = logging.getLogger(__name__)
 # so a hung Gemini connection can't block the calling thread (and the chat turn
 # or worker) forever. The call has no timeout otherwise.
 _IMAGE_GEN_TIMEOUT_MS = 120_000
+# 4K output is several times the image tokens of 1K (18 s measured with medium
+# thinking, 2026-12-15); leave room for high thinking on top.
+_IMAGE_GEN_LARGE_TIMEOUT_MS = 300_000
+_LARGE_IMAGE_SIZES = frozenset({"4K"})
+
+BACKGROUND_TRANSPARENT = "transparent"
 
 
 @dataclass
@@ -75,6 +81,9 @@ class ImageGenerationService:
         *,
         input_images: list[InputImage] | None = None,
         aspect_ratio: str | None = None,
+        image_size: str | None = None,
+        background: str | None = None,
+        thinking_level: str | None = None,
     ) -> ImageGenerationResult:
         """Generate (or edit) a single image from a text prompt.
 
@@ -82,6 +91,11 @@ class ImageGenerationService:
         image(s) alongside the prompt). ``aspect_ratio`` is a provider-neutral
         hint (e.g. ``"16:9"``); it's passed through to the model when the SDK
         supports it, else folded into the prompt.
+
+        ``image_size`` (``"1K"``/``"2K"``/``"4K"``), ``background``
+        (``"transparent"``) and ``thinking_level`` are sent only when given and
+        must be ones the model's registry entry offers (``ValueError``
+        otherwise); ``None`` leaves the model's default.
 
         Logs the call to ``LLMCallLog`` and returns an ``ImageGenerationResult``.
         Raises ``ImageGenerationError`` when the model returns no image, or
@@ -102,6 +116,17 @@ class ImageGenerationService:
         is_edit = bool(input_images)
         if is_edit and not info.supports_editing:
             raise ValueError(f"Model {model_id} does not support image editing")
+        if image_size and image_size not in info.supported_image_sizes:
+            raise ValueError(f"Model {model_id} does not support image size {image_size!r}")
+        if background:
+            if background != BACKGROUND_TRANSPARENT:
+                raise ValueError(f"Unknown image background: {background!r}")
+            if not info.supports_transparency:
+                raise ValueError(f"Model {model_id} does not support transparent backgrounds")
+        if thinking_level and thinking_level not in info.thinking_levels:
+            raise ValueError(
+                f"Model {model_id} does not support thinking level {thinking_level!r}"
+            )
 
         logger.info(
             "ImageGenerationService.generate: run_id=%s model=%s prompt_len=%d inputs=%d edit=%s",
@@ -111,7 +136,13 @@ class ImageGenerationService:
         t0 = time.perf_counter()
         try:
             img_bytes, media_type, usage = self._call_gemini(
-                info, prompt, input_images or [], aspect_ratio
+                info,
+                prompt,
+                input_images or [],
+                aspect_ratio,
+                image_size=image_size,
+                background=background,
+                thinking_level=thinking_level,
             )
         except ImageGenerationError as exc:
             duration_ms = int((time.perf_counter() - t0) * 1000)
@@ -130,7 +161,11 @@ class ImageGenerationService:
         width, height = _image_dimensions(img_bytes)
         input_tokens, output_tokens, total_tokens = _extract_usage(usage)
         cost = calculate_image_generation_cost(
-            model_id, n_images=1, input_tokens=input_tokens, output_tokens=output_tokens
+            model_id,
+            n_images=1,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            image_size=image_size,
         )
 
         log_image_generation(
@@ -146,6 +181,9 @@ class ImageGenerationService:
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
+            image_size=image_size,
+            background=background,
+            thinking_level=thinking_level,
         )
 
         logger.info(
@@ -188,7 +226,17 @@ class ImageGenerationService:
             raise LLMProviderError("GEMINI_API_KEY is not configured")
         return genai.Client(api_key=api_key, http_options=http_options)
 
-    def _call_gemini(self, info, prompt, input_images, aspect_ratio):
+    def _call_gemini(
+        self,
+        info,
+        prompt,
+        input_images,
+        aspect_ratio,
+        *,
+        image_size=None,
+        background=None,
+        thinking_level=None,
+    ):
         """Call Gemini generate_content with the image response modality.
 
         Returns ``(img_bytes, media_type, usage_metadata)``.
@@ -202,12 +250,26 @@ class ImageGenerationService:
             contents.append(types.Part.from_bytes(data=img.data, mime_type=img.mime_type))
 
         config_kwargs: dict = {"response_modalities": ["TEXT", "IMAGE"]}
+        image_config: dict = {}
         if aspect_ratio:
+            image_config["aspect_ratio"] = aspect_ratio
+        if image_size:
+            image_config["image_size"] = image_size
+        if image_config:
             try:
-                config_kwargs["image_config"] = types.ImageConfig(aspect_ratio=aspect_ratio)
+                config_kwargs["image_config"] = types.ImageConfig(**image_config)
             except Exception:
+                if image_size:
+                    raise
                 # Older SDKs lack ImageConfig — fold the hint into the prompt.
                 contents[0] = f"{prompt}\n\n(Aspect ratio: {aspect_ratio})"
+        if thinking_level:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_level=thinking_level.upper()
+            )
+        http_options = _request_http_options(image_size, background)
+        if http_options:
+            config_kwargs["http_options"] = types.HttpOptions(**http_options)
 
         config = types.GenerateContentConfig(**config_kwargs)
         response = client.models.generate_content(
@@ -223,8 +285,28 @@ class ImageGenerationService:
 
 
 # ---------------------------------------------------------------------------
-# Response helpers
+# Request / response helpers
 # ---------------------------------------------------------------------------
+
+
+def _request_http_options(image_size, background) -> dict:
+    """Per-request ``HttpOptions`` kwargs (empty = the client's own).
+
+    The pinned google-genai (2.x) has no ``ImageConfig.background``, so a
+    transparent background goes in as raw request JSON, which the SDK merges
+    into the body next to the typed ``imageConfig`` fields (verified live with
+    an aspect ratio, 2026-12-15). Replace with the typed field once the SDK is
+    bumped.
+    """
+    options: dict = {}
+    if image_size in _LARGE_IMAGE_SIZES:
+        options["timeout"] = _IMAGE_GEN_LARGE_TIMEOUT_MS
+    if background == BACKGROUND_TRANSPARENT:
+        options.setdefault("timeout", _IMAGE_GEN_TIMEOUT_MS)
+        options["extra_body"] = {
+            "generationConfig": {"imageConfig": {"background": "TRANSPARENT"}}
+        }
+    return options
 
 
 def _extract_image(response):
