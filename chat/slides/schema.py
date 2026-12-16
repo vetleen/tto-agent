@@ -206,8 +206,13 @@ class IconElement(_Strict):
     y: float
     w: float
     h: float
-    name: str = "check"      # one of icons.ICON_NAMES (unknown -> skipped)
+    # Any Lucide icon name (kebab or snake case), an old Lucide name, or a name
+    # of the earlier hand-drawn set (icons.LEGACY_ALIASES). An unknown name is a
+    # validation issue (_semantic_issues), with suggestions.
+    name: str = "check"
     color: str = "dk2"       # theme colour name or #RRGGBB
+    # Line weight in Lucide's 24-grid units (2 = Lucide's default).
+    stroke: float | None = Field(default=None, ge=0.5, le=4.0)
     rotation: float | None = None
     opacity: float | None = Field(default=None, ge=0.0, le=1.0)
 
@@ -501,6 +506,20 @@ def _semantic_issues(deck: dict) -> list[dict]:
                 if isinstance(dv, (int, float)) and dv <= 0:
                     issues.append({"path": f"slides.{si}.elements.{ei}.{dim}",
                                    "message": f"Element {dim} must be positive."})
+            if el.get("type") == "icon":
+                from chat.slides.icons import resolve_icon_name, suggest_icons
+
+                iname = el.get("name") or "check"
+                if resolve_icon_name(iname) is None:
+                    close = suggest_icons(iname)
+                    hint = f" Closest: {', '.join(close)}." if close else ""
+                    issues.append({
+                        "path": f"slides.{si}.elements.{ei}.name",
+                        "message": (
+                            f"'{iname}' isn't a known icon.{hint} Find names with "
+                            "slides_icon_search."
+                        ),
+                    })
             if el.get("type") == "table":
                 for cell in _iter_cells(el):
                     if "span" in cell:  # reserved for future merge support
@@ -621,7 +640,8 @@ def _counter(prefix: str, used: set[str]):
 # 5: default line spacing is 1.2 × font size (PowerPoint's single spacing)
 # 6: rounded_rect text rect inset by the corner radius
 # 7: shadow blur = blurRad / 3
-RENDERER_REV = 7
+# 8: icons are Lucide (resvg PNG); the hand-drawn set's names now alias to it
+RENDERER_REV = 8
 
 
 def _footer_shows_page_number(theme: dict) -> bool:

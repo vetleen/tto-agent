@@ -443,21 +443,65 @@ class PillowRenderTests(SimpleTestCase):
         self.assertGreater(len(_colours(_open(png))), 1)
 
     def test_every_icon_renders(self):
+        """Every Lucide icon, old Lucide name and legacy name renders visible ink."""
         from chat.slides import icons
-        for name in icons.ICON_NAMES:
-            deck = self._deck([{"elements": [
-                {"type": "icon", "x": 100, "y": 100, "w": 60, "h": 60,
-                 "name": name, "color": "dk2"},
-            ]}])
-            png, *_ = pillow_render.render_slide_png(deck, 0, dpi=96)
-            # each icon draws at least a few dark pixels beyond the empty bg
-            self.assertGreater(len(_colours(_open(png))), 1, f"icon {name} drew nothing")
+
+        names = [*icons.ICON_NAMES, *icons._aliases(), *icons.LEGACY_ALIASES]
+        self.assertGreater(len(icons.ICON_NAMES), 2000)
+        for name in names:
+            png = icons.render_icon_png(name, 32, (0, 0, 0))
+            self.assertTrue(png and png[:8] == b"\x89PNG\r\n\x1a\n", name)
+            alpha = Image.open(BytesIO(png)).getchannel("A")
+            self.assertGreater(alpha.getextrema()[1], 0, f"icon {name} drew nothing")
+
+    def test_icons_on_a_slide_draw_ink(self):
+        deck = self._deck([{"elements": [
+            {"type": "icon", "x": 100, "y": 100, "w": 60, "h": 60, "name": "flask-conical", "color": "dk2"},
+            {"type": "icon", "x": 200, "y": 100, "w": 60, "h": 60, "name": "trend_up", "color": "accent1",
+             "rotation": 30},
+            {"type": "icon", "x": 300, "y": 100, "w": 60, "h": 60, "name": "dna", "color": "#B87333",
+             "opacity": 0.5},
+        ]}])
+        png, *_ = pillow_render.render_slide_png(deck, 0, dpi=96)
+        self.assertGreater(len(_colours(_open(png))), 3)
 
     def test_icon_render_png_and_unknown(self):
         from chat.slides import icons
         png = icons.render_icon_png("check", 48, (0, 0, 0))
         self.assertTrue(png and png[:8] == b"\x89PNG\r\n\x1a\n")
         self.assertIsNone(icons.render_icon_png("nope-not-real", 48, (0, 0, 0)))
+
+    def test_icon_names_resolve_in_every_spelling(self):
+        from chat.slides import icons
+
+        self.assertEqual(icons.resolve_icon_name("flask-conical"), "flask-conical")
+        self.assertEqual(icons.resolve_icon_name("flask_conical"), "flask-conical")
+        self.assertEqual(icons.resolve_icon_name("trend_up"), "trending-up")      # legacy set
+        self.assertEqual(icons.resolve_icon_name("people"), "users")
+        self.assertEqual(icons.resolve_icon_name("alert-triangle"),               # old Lucide name
+                         "triangle-exclamation-point")
+        self.assertIsNone(icons.resolve_icon_name("not-an-icon-xyz"))
+        self.assertIsNone(icons.resolve_icon_name(""))
+
+    def test_icon_stroke_changes_the_ink(self):
+        from chat.slides import icons
+
+        def ink(png):
+            alpha = Image.open(BytesIO(png)).getchannel("A")
+            return sum(1 for a in alpha.getdata() if a > 128)
+
+        thin = icons.render_icon_png("circle", 96, (0, 0, 0), 1)
+        thick = icons.render_icon_png("circle", 96, (0, 0, 0), 3)
+        self.assertGreater(ink(thick), ink(thin) * 2)
+
+    def test_icon_search_and_suggestions(self):
+        from chat.slides import icons
+
+        found = [n for n, _tags in icons.search_icons("lab flask", 8)]
+        self.assertIn("flask-conical", found)
+        self.assertLessEqual(len(icons.search_icons("arrow", 5)), 5)
+        self.assertEqual(icons.search_icons("   "), [])
+        self.assertIn("handshake", icons.suggest_icons("handshak"))
 
     def test_unknown_icon_is_silent(self):
         deck = self._deck([{"elements": [

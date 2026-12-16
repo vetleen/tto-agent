@@ -1531,6 +1531,102 @@ class SetThemeTool(ContextAwareTool):
         return json.dumps(res)
 
 
+# ---------------------------------------------------------------------------
+# Icon search (Lucide)
+# ---------------------------------------------------------------------------
+ICON_SEARCH_MAX = 30
+
+
+class IconSearchInput(ReasonBaseModel):
+    query: str = Field(
+        description=(
+            "What the icon should show, in plain words (e.g. 'lab flask', 'handshake deal', "
+            "'growth chart', 'dna'). Matched against icon names and their tags."
+        ),
+    )
+    limit: int = Field(default=12, ge=1, le=ICON_SEARCH_MAX, description="How many icons to return.")
+    show: bool = Field(
+        default=True,
+        description="Also show you a contact sheet of the results (each icon with its name).",
+    )
+
+
+def _icon_contact_sheet(results: list[str]) -> bytes:
+    """A grid of the found icons, each drawn at 48 px with its name underneath."""
+    from PIL import Image, ImageDraw
+
+    from chat.slides import icons
+    from chat.slides.pillow_render import _font
+
+    cols, cell_w, cell_h, glyph = 6, 150, 104, 48
+    rows = (len(results) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * cell_w, max(1, rows) * cell_h), (255, 255, 255))
+    draw = ImageDraw.Draw(sheet)
+    font = _font("Carlito", 13, False, False)
+    for i, name in enumerate(results):
+        cx, cy = (i % cols) * cell_w, (i // cols) * cell_h
+        png = icons.render_icon_png(name, glyph, (31, 41, 55))
+        if png:
+            g = Image.open(BytesIO(png)).convert("RGBA")
+            sheet.paste(g, (cx + (cell_w - glyph) // 2, cy + 14), g)
+        label = name if font.getlength(name) <= cell_w - 8 else name[:20] + "…"
+        draw.text((cx + (cell_w - font.getlength(label)) / 2, cy + 72), label, font=font, fill=(75, 85, 99))
+    buf = BytesIO()
+    sheet.save(buf, "PNG")
+    return buf.getvalue()
+
+
+class IconSearchTool(ContextAwareTool):
+    name: str = "slides_icon_search"
+    audience: str = "main"
+    section: str = "skills"
+    start_label: str = "Searching icons..."
+    end_label: str = "Searched icons"
+    description: str = (
+        "Find slide icons. The `icon` element draws any of ~2,200 Lucide line icons; this "
+        "searches their names and tags and returns the best matches (name + tags). With "
+        "show=true (default) you also see a contact sheet of the results, so you can pick by "
+        "how they look. Use the returned `name` in the icon element. Search again with other "
+        "words if nothing fits; keep one icon style (stroke) across a deck."
+    )
+    args_schema: type[BaseModel] = IconSearchInput
+
+    def end_label_for_result(self, result: dict) -> str | None:
+        if not result or result.get("status") != "ok":
+            return None
+        n = len(result.get("icons") or [])
+        return f"Found {n} icon{'' if n == 1 else 's'}"
+
+    def _run(self, query: str = "", limit: int = 12, show: bool = True, **kwargs) -> str:
+        from chat.slides import icons
+
+        if not (query or "").strip():
+            return json.dumps({"status": "error", "message": "Give a query, e.g. 'lab flask'."})
+        limit = max(1, min(int(limit or 12), ICON_SEARCH_MAX))
+        found = icons.search_icons(query, limit=limit)
+        if not found:
+            return json.dumps({
+                "status": "ok", "icons": [],
+                "message": "No icons matched; try other or broader words.",
+            })
+        result = {
+            "status": "ok",
+            "icons": [{"name": name, "tags": tags[:8]} for name, tags in found],
+        }
+        if show and self.context is not None:
+            sheet = _icon_contact_sheet([name for name, _tags in found])
+            if self.context.try_add_native_asset({
+                "asset_id": "",
+                "b64": base64.b64encode(sheet).decode("ascii"),
+                "media_type": "image/png",
+                "description": f"Icon search results for '{query}'",
+            }):
+                result["note"] = "A contact sheet of these icons is attached below."
+            else:
+                result["note"] = "The attachment budget for this reply is exhausted; no contact sheet."
+        return json.dumps(result)
+
+
 # Register on import
 _registry = get_tool_registry()
 _registry.register_tool(ActivateDeckTool())
@@ -1548,3 +1644,4 @@ _registry.register_tool(RestoreDeckTool())
 _registry.register_tool(PreviewSlidesTool())
 _registry.register_tool(ListThemesTool())
 _registry.register_tool(SetThemeTool())
+_registry.register_tool(IconSearchTool())

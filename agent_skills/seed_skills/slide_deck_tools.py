@@ -4,13 +4,14 @@ A main-agent toolkit that unlocks the slide-deck tools (``slides_create_deck``,
 ``slides_read``, ``slides_write_slide``, ``slide_canvas_edit``, ``slides_add_slide``,
 ``slides_move_slides``, ``slides_delete_slides``, ``slides_duplicate_slide``,
 ``slide_canvas_write``, ``slide_canvas_activate``, ``slide_canvas_delete``,
-``slides_restore_deck``, ``slides_preview_slide``, ``slides_list_themes`` and ``slides_set_theme``; all
-``section="skills"``, ``audience="main"``). Off by default per org — enable via
-``org.preferences["skills"]["slide_deck_tools"]["enabled"] = True``.
+``slides_restore_deck``, ``slides_preview_slide``, ``slides_list_themes``, ``slides_set_theme``
+and ``slides_icon_search``; all ``section="skills"``, ``audience="main"``). Off by default per
+org — enable via ``org.preferences["skills"]["slide_deck_tools"]["enabled"] = True``.
 
 The element vocabularies the instructions advertise (shapes, themed boxes, chart
-kinds, icon names) are GENERATED from the renderer/schema modules, so what the
-model is told exists is exactly what validates and renders. The grid tables and
+kinds) are GENERATED from the renderer/schema modules, so what the model is told
+exists is exactly what validates and renders. Icons are the ~2,200 Lucide icons,
+found with ``slides_icon_search`` rather than listed. The grid tables and
 the diagram recipes are hand-written mirrors of ``chat.slides.layouts`` — keep
 them in sync when the grid changes.
 
@@ -33,7 +34,6 @@ Design decisions (2026-08):
   or `blank` slide, so the model isn't choosing between 28 near-duplicates.
 """
 
-from chat.slides.icons import ICON_NAMES
 from chat.slides.layouts import layout_catalog
 from chat.slides.schema import CHART_KINDS, SHAPE_NAMES
 from chat.slides.theme import WILFRED_BASE_THEME
@@ -279,11 +279,14 @@ built-in elements you can place on a slide (all 15 `shape` values and all 6 them
    - Contribution to a change → `waterfall`. *Avoid decorative arrows.*
    - $ metric + % metric together → `combo`. Pipeline stages → `funnel`.
    - Exact values → a `table` (colour cells for a heat-map). Schedule → the `roadmap_gantt` layout.
-7. **icon** — a crisp single-colour line/solid icon: `{"type":"icon","x":80,"y":120,"w":28,"h":28,"name":"trend_up","color":"accent1"}`.
-   Use icons to anchor feature lists, KPI callouts, agenda rows, or section markers (place an
-   icon left of a short label). Keep them small (18–36pt) and consistent. `name` must be one of
-   these — the complete set (an unknown name draws nothing):
-   `__ICON_NAMES__`.
+7. **icon** — a crisp single-colour line icon from the **Lucide** set (~2,200 icons):
+   `{"type":"icon","x":80,"y":120,"w":28,"h":28,"name":"flask-conical","color":"accent1","stroke":2}`.
+   `name` is any Lucide icon name (e.g. `flask-conical`, `dna`, `users`, `trending-up`,
+   `handshake`); find names with `slides_icon_search` (it shows you the matches). An unknown
+   name is refused with suggestions. `stroke` is the line weight (0.5–4, default 2) — keep it
+   the same across a deck. Use icons to anchor feature lists, KPI callouts, agenda rows, or
+   section markers (place an icon left of a short label). Keep them small (18–36pt) and
+   consistent.
 8. **network** — a node-link diagram (an **ecosystem map / value web / partner network /
    relationship graph** — e.g. "us at the centre, competitors/partners around us, connected"):
    `{"type":"network","x":260,"y":150,"w":520,"h":340,"node_color":"accent2","edge_color":"accent2",`
@@ -475,7 +478,6 @@ def _render_instructions() -> str:
         .replace("__SHAPE_NAMES__", ", ".join(SHAPE_NAMES))
         .replace("__BOX_NAMES__", ", ".join(WILFRED_BASE_THEME["boxes"]))
         .replace("__CHART_KINDS__", ", ".join(CHART_KINDS))
-        .replace("__ICON_NAMES__", ", ".join(ICON_NAMES))
         .replace("__LAYOUT_CATALOGUE__", _render_layout_catalogue())
     )
 
@@ -507,6 +509,7 @@ SLIDE_DECK_TOOLS = {
         "slides_preview_slide",
         "slides_list_themes",
         "slides_set_theme",
+        "slides_icon_search",
     ],
     "kind": "toolkit",
 }

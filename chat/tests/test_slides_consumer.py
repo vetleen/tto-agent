@@ -48,16 +48,22 @@ class SkillWiringTests(SimpleTestCase):
 
     def test_skill_advertises_every_shape_box_chart_and_icon(self):
         """What the model is told exists is generated from the code, so nothing
-        drawable is hidden and nothing advertised is rejected."""
+        drawable is hidden and nothing advertised is rejected. Icons (~2,200
+        Lucide) aren't listed: the skill points at slides_icon_search."""
         from agent_skills.seed_skills.slide_deck_tools import SLIDE_DECK_TOOLS
-        from chat.slides.icons import ICON_NAMES
+        from chat.slides.icons import resolve_icon_name
         from chat.slides.schema import CHART_KINDS, SHAPE_NAMES
         from chat.slides.theme import WILFRED_BASE_THEME
 
         text = SLIDE_DECK_TOOLS["instructions"]
         self.assertNotIn("__", text.replace("__init__", ""))  # every placeholder filled
-        for name in [*ICON_NAMES, *SHAPE_NAMES, *CHART_KINDS, *WILFRED_BASE_THEME["boxes"]]:
+        for name in [*SHAPE_NAMES, *CHART_KINDS, *WILFRED_BASE_THEME["boxes"]]:
             self.assertIn(name, text, name)
+        self.assertIn("Lucide", text)
+        self.assertIn("slides_icon_search", text)
+        self.assertIn("slides_icon_search", SLIDE_DECK_TOOLS["tool_names"])
+        for example in ("flask-conical", "dna", "users", "trending-up", "handshake"):
+            self.assertIsNotNone(resolve_icon_name(example), example)  # advertised names exist
         # pptx-only presets are gone from the shape list.
         shapes_line = next(l for l in text.splitlines() if "`shape` must be one of" in l)
         for gone in ("cloud", "callout", "lightning"):

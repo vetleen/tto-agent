@@ -118,13 +118,22 @@ class BuildDeckTests(SimpleTestCase):
     def test_icon_embeds_as_picture(self):
         deck = {"version": 1, "size": {"w": 960, "h": 540}, "slides": [{"id": "s1", "elements": [
             {"id": "ic", "type": "icon", "x": 80, "y": 120, "w": 28, "h": 28,
-             "name": "trend_up", "color": "accent1"},
+             "name": "trend_up", "color": "accent1"},                      # legacy name
+            {"id": "ic2", "type": "icon", "x": 120, "y": 120, "w": 28, "h": 28,
+             "name": "flask-conical", "color": "accent2", "stroke": 1.5},   # Lucide name
         ]}]}
         data, warns = build_deck_pptx(deck)
         z = zipfile.ZipFile(io.BytesIO(data))
         media = [n for n in z.namelist() if n.startswith("ppt/media/")]
-        self.assertTrue(media, "icon PNG not embedded in the .pptx")
+        self.assertGreaterEqual(len(media), 2, "icon PNGs not embedded in the .pptx")
         self.assertEqual(warns, [])
+
+    def test_unknown_icon_is_skipped_with_a_warning(self):
+        deck = {"version": 1, "size": {"w": 960, "h": 540}, "slides": [{"id": "s1", "elements": [
+            {"id": "ic", "type": "icon", "x": 80, "y": 120, "w": 28, "h": 28, "name": "not-an-icon-xyz"},
+        ]}]}
+        _data, warns = build_deck_pptx(deck)
+        self.assertEqual(warns, ["unknown icon 'not-an-icon-xyz' skipped"])
 
     def test_combo_embeds_as_picture(self):
         deck = {"version": 1, "size": {"w": 960, "h": 540}, "slides": [{"id": "s1", "elements": [

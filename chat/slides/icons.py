@@ -1,332 +1,189 @@
-"""A small, curated library of business/consulting icons drawn procedurally.
+"""Slide icons: the Lucide set (ISC; Feather-derived icons MIT), rendered with resvg.
 
-Each icon is a function that strokes/fills a normalised 0..1 box with PIL's
-``ImageDraw`` in a single colour. One definition serves both render paths: the
-Pillow preview draws it directly, and the .pptx build rasterises it to a
-transparent, theme-tinted PNG (``render_icon_png``) and embeds it as a picture.
+The icon data is vendored in ``chat/slides/assets/lucide/icons.json`` (see the
+``_download.py`` next to it): every icon's inner SVG markup on Lucide's 24×24
+grid, its search tags, and the old names Lucide has renamed (``aliases``).
+Lucide icons are pure strokes, so one definition gives any colour and any line
+weight. Both render paths use :func:`render_icon_png`: the Pillow preview
+pastes the PNG, and the .pptx build embeds it as a picture — so the preview and
+the download look the same.
 
-Why not an icon font or SVG? A font doesn't travel reliably inside a .pptx, and
-SVG needs a native renderer we deliberately avoid. Hand-stroked primitives stay
-dependency-free, tint to any theme colour, and look identical in both paths.
-
-Coordinates are 0..1 within the icon's box; the caller pads the box and picks
-the stroke width. Add an icon = add one function + one ``ICONS`` entry.
+Names: any Lucide name (``flask-conical``; ``flask_conical`` works too), an old
+Lucide name (``alert-triangle``), or one of the 35 names of the hand-drawn set
+this module replaced (``trend_up``, ``people``, …) via :data:`LEGACY_ALIASES`.
 """
 
 from __future__ import annotations
 
-import math
-from io import BytesIO
-
-
-def _pt(box, u, v):
-    x0, y0, x1, y1 = box
-    return (x0 + u * (x1 - x0), y0 + v * (y1 - y0))
-
-
-def _line(draw, box, pts, color, sw):
-    draw.line([_pt(box, u, v) for u, v in pts], fill=color, width=sw, joint="curve")
-
-
-def _poly(draw, box, pts, color, sw, fill=None, closed=True):
-    p = [_pt(box, u, v) for u, v in pts]
-    if fill is not None:
-        draw.polygon(p, fill=fill, outline=color)
-    elif closed:
-        draw.line(p + [p[0]], fill=color, width=sw, joint="curve")
-    else:
-        draw.line(p, fill=color, width=sw, joint="curve")
-
-
-def _ellipse(draw, box, cx, cy, rx, ry, color, sw, fill=None):
-    x0, y0 = _pt(box, cx - rx, cy - ry)
-    x1, y1 = _pt(box, cx + rx, cy + ry)
-    draw.ellipse([x0, y0, x1, y1], outline=(None if fill is not None else color),
-                 width=sw, fill=fill)
-
-
-def _arc(draw, box, cx, cy, rx, ry, a0, a1, color, sw):
-    x0, y0 = _pt(box, cx - rx, cy - ry)
-    x1, y1 = _pt(box, cx + rx, cy + ry)
-    draw.arc([x0, y0, x1, y1], a0, a1, fill=color, width=sw)
-
-
-def _dot(draw, box, cx, cy, r, color):
-    _ellipse(draw, box, cx, cy, r, r, color, 1, fill=color)
-
-
-def _arrowhead(draw, box, tip, ang, color, size=0.16):
-    tx, ty = tip
-    c, s = math.cos(ang), math.sin(ang)
-    back = (tx - size * c, ty - size * s)
-    wing = size * 0.62
-    left = (back[0] + wing * s, back[1] - wing * c)
-    right = (back[0] - wing * s, back[1] + wing * c)
-    draw.polygon([_pt(box, *tip), _pt(box, *left), _pt(box, *right)], fill=color)
-
-
-# --- icon definitions -------------------------------------------------------
-
-def _check(d, b, c, sw):
-    _line(d, b, [(0.16, 0.55), (0.42, 0.80), (0.85, 0.22)], c, sw)
-
-
-def _x(d, b, c, sw):
-    _line(d, b, [(0.24, 0.24), (0.76, 0.76)], c, sw)
-    _line(d, b, [(0.76, 0.24), (0.24, 0.76)], c, sw)
-
-
-def _plus(d, b, c, sw):
-    _line(d, b, [(0.5, 0.18), (0.5, 0.82)], c, sw)
-    _line(d, b, [(0.18, 0.5), (0.82, 0.5)], c, sw)
-
-
-def _minus(d, b, c, sw):
-    _line(d, b, [(0.18, 0.5), (0.82, 0.5)], c, sw)
-
-
-def _arrow_right(d, b, c, sw):
-    _line(d, b, [(0.16, 0.5), (0.78, 0.5)], c, sw)
-    _arrowhead(d, b, (0.84, 0.5), 0.0, c)
-
-
-def _arrow_left(d, b, c, sw):
-    _line(d, b, [(0.84, 0.5), (0.22, 0.5)], c, sw)
-    _arrowhead(d, b, (0.16, 0.5), math.pi, c)
-
-
-def _arrow_up(d, b, c, sw):
-    _line(d, b, [(0.5, 0.84), (0.5, 0.22)], c, sw)
-    _arrowhead(d, b, (0.5, 0.16), -math.pi / 2, c)
-
-
-def _arrow_down(d, b, c, sw):
-    _line(d, b, [(0.5, 0.16), (0.5, 0.78)], c, sw)
-    _arrowhead(d, b, (0.5, 0.84), math.pi / 2, c)
-
-
-def _trend_up(d, b, c, sw):
-    _line(d, b, [(0.14, 0.72), (0.40, 0.50), (0.56, 0.60), (0.84, 0.26)], c, sw)
-    _arrowhead(d, b, (0.86, 0.24), math.atan2(0.26 - 0.60, 0.84 - 0.56), c, size=0.18)
-
-
-def _trend_down(d, b, c, sw):
-    _line(d, b, [(0.14, 0.28), (0.40, 0.50), (0.56, 0.40), (0.84, 0.74)], c, sw)
-    _arrowhead(d, b, (0.86, 0.76), math.atan2(0.74 - 0.40, 0.84 - 0.56), c, size=0.18)
-
-
-def _target(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.5, 0.42, 0.42, c, sw)
-    _ellipse(d, b, 0.5, 0.5, 0.24, 0.24, c, sw)
-    _dot(d, b, 0.5, 0.5, 0.08, c)
-
-
-def _check_circle(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.5, 0.42, 0.42, c, sw)
-    _line(d, b, [(0.30, 0.52), (0.45, 0.66), (0.72, 0.36)], c, sw)
-
-
-def _warning(d, b, c, sw):
-    _poly(d, b, [(0.5, 0.14), (0.9, 0.84), (0.1, 0.84)], c, sw)
-    _line(d, b, [(0.5, 0.40), (0.5, 0.62)], c, sw)
-    _dot(d, b, 0.5, 0.74, 0.045, c)
-
-
-def _info(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.5, 0.42, 0.42, c, sw)
-    _dot(d, b, 0.5, 0.30, 0.05, c)
-    _line(d, b, [(0.5, 0.44), (0.5, 0.72)], c, sw)
-
-
-def _star(d, b, c, sw):
-    pts = []
-    for i in range(10):
-        ang = -math.pi / 2 + i * math.pi / 5
-        r = 0.44 if i % 2 == 0 else 0.18
-        pts.append((0.5 + r * math.cos(ang), 0.5 + r * math.sin(ang)))
-    _poly(d, b, pts, c, sw, fill=c)
-
-
-def _clock(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.5, 0.42, 0.42, c, sw)
-    _line(d, b, [(0.5, 0.5), (0.5, 0.26)], c, sw)
-    _line(d, b, [(0.5, 0.5), (0.68, 0.58)], c, sw)
-
-
-def _calendar(d, b, c, sw):
-    x0, y0 = _pt(b, 0.14, 0.20)
-    x1, y1 = _pt(b, 0.86, 0.86)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=(x1 - x0) * 0.10, outline=c, width=sw)
-    _line(d, b, [(0.14, 0.36), (0.86, 0.36)], c, sw)
-    _line(d, b, [(0.32, 0.12), (0.32, 0.26)], c, sw)
-    _line(d, b, [(0.68, 0.12), (0.68, 0.26)], c, sw)
-
-
-def _bar_chart(d, b, c, sw):
-    for u, top in ((0.20, 0.62), (0.44, 0.40), (0.68, 0.22)):
-        x0, y0 = _pt(b, u, top)
-        x1, y1 = _pt(b, u + 0.14, 0.84)
-        d.rectangle([x0, y0, x1, y1], fill=c)
-
-
-def _shield(d, b, c, sw):
-    _poly(d, b, [(0.5, 0.12), (0.84, 0.26), (0.84, 0.54),
-                 (0.5, 0.88), (0.16, 0.54), (0.16, 0.26)], c, sw)
-
-
-def _location(d, b, c, sw):
-    _arc(d, b, 0.5, 0.42, 0.30, 0.30, 150, 390, c, sw)
-    _line(d, b, [(0.24, 0.53), (0.5, 0.88)], c, sw)
-    _line(d, b, [(0.76, 0.53), (0.5, 0.88)], c, sw)
-    _dot(d, b, 0.5, 0.42, 0.09, c)
-
-
-def _lightbulb(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.40, 0.30, 0.30, c, sw)
-    _line(d, b, [(0.40, 0.66), (0.40, 0.78)], c, sw)
-    _line(d, b, [(0.60, 0.66), (0.60, 0.78)], c, sw)
-    _line(d, b, [(0.40, 0.80), (0.60, 0.80)], c, sw)
-    _line(d, b, [(0.42, 0.88), (0.58, 0.88)], c, sw)
-
-
-def _gear(d, b, c, sw):
-    outer, inner = 0.44, 0.34
-    pts = []
-    teeth = 8
-    for i in range(teeth * 2):
-        ang = i * math.pi / teeth
-        r = outer if i % 2 == 0 else inner
-        pts.append((0.5 + r * math.cos(ang), 0.5 + r * math.sin(ang)))
-    _poly(d, b, pts, c, sw)
-    _ellipse(d, b, 0.5, 0.5, 0.14, 0.14, c, sw)
-
-
-def _person(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.30, 0.17, 0.17, c, sw)
-    _arc(d, b, 0.5, 0.92, 0.32, 0.40, 180, 360, c, sw)
-
-
-def _people(d, b, c, sw):
-    _ellipse(d, b, 0.36, 0.32, 0.14, 0.14, c, sw)
-    _arc(d, b, 0.36, 0.90, 0.26, 0.34, 180, 360, c, sw)
-    _ellipse(d, b, 0.68, 0.34, 0.12, 0.12, c, sw)
-    _arc(d, b, 0.70, 0.90, 0.22, 0.30, 200, 360, c, sw)
-
-
-def _building(d, b, c, sw):
-    x0, y0 = _pt(b, 0.20, 0.16)
-    x1, y1 = _pt(b, 0.80, 0.86)
-    d.rectangle([x0, y0, x1, y1], outline=c, width=sw)
-    for row in (0.30, 0.48, 0.66):
-        for col in (0.32, 0.50, 0.68):
-            _dot(d, b, col, row, 0.035, c)
-
-
-def _globe(d, b, c, sw):
-    _ellipse(d, b, 0.5, 0.5, 0.42, 0.42, c, sw)
-    _ellipse(d, b, 0.5, 0.5, 0.18, 0.42, c, sw)
-    _line(d, b, [(0.08, 0.5), (0.92, 0.5)], c, sw)
-    _arc(d, b, 0.5, 0.16, 0.42, 0.30, 20, 160, c, sw)
-    _arc(d, b, 0.5, 0.84, 0.42, 0.30, 200, 340, c, sw)
-
-
-def _flag(d, b, c, sw):
-    _line(d, b, [(0.26, 0.12), (0.26, 0.88)], c, sw)
-    _poly(d, b, [(0.26, 0.16), (0.80, 0.28), (0.26, 0.44)], c, sw, fill=c)
-
-
-def _search(d, b, c, sw):
-    _ellipse(d, b, 0.42, 0.42, 0.28, 0.28, c, sw)
-    _line(d, b, [(0.63, 0.63), (0.86, 0.86)], c, sw)
-
-
-def _bolt(d, b, c, sw):
-    _poly(d, b, [(0.56, 0.10), (0.26, 0.56), (0.46, 0.56),
-                 (0.40, 0.90), (0.74, 0.42), (0.52, 0.42)], c, sw, fill=c)
-
-
-def _cash(d, b, c, sw):
-    x0, y0 = _pt(b, 0.12, 0.28)
-    x1, y1 = _pt(b, 0.88, 0.72)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=(y1 - y0) * 0.14, outline=c, width=sw)
-    _ellipse(d, b, 0.5, 0.5, 0.11, 0.11, c, sw)
-
-
-def _rocket(d, b, c, sw):
-    _poly(d, b, [(0.5, 0.10), (0.66, 0.42), (0.66, 0.66),
-                 (0.34, 0.66), (0.34, 0.42)], c, sw)
-    _dot(d, b, 0.5, 0.36, 0.06, c)
-    _line(d, b, [(0.34, 0.55), (0.20, 0.72)], c, sw)
-    _line(d, b, [(0.20, 0.72), (0.34, 0.66)], c, sw)
-    _line(d, b, [(0.66, 0.55), (0.80, 0.72)], c, sw)
-    _line(d, b, [(0.80, 0.72), (0.66, 0.66)], c, sw)
-    _line(d, b, [(0.44, 0.72), (0.5, 0.88), (0.56, 0.72)], c, sw)
-
-
-def _mail(d, b, c, sw):
-    x0, y0 = _pt(b, 0.12, 0.24)
-    x1, y1 = _pt(b, 0.88, 0.76)
-    d.rectangle([x0, y0, x1, y1], outline=c, width=sw)
-    _line(d, b, [(0.12, 0.24), (0.5, 0.54), (0.88, 0.24)], c, sw)
-
-
-def _image(d, b, c, sw):
-    x0, y0 = _pt(b, 0.14, 0.22)
-    x1, y1 = _pt(b, 0.86, 0.78)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=(x1 - x0) * 0.08, outline=c, width=sw)
-    _dot(d, b, 0.36, 0.40, 0.05, c)
-    _line(d, b, [(0.18, 0.72), (0.40, 0.50), (0.55, 0.62), (0.82, 0.42)], c, sw)
-
-
-def _doc(d, b, c, sw):
-    _poly(d, b, [(0.26, 0.12), (0.62, 0.12), (0.74, 0.26),
-                 (0.74, 0.88), (0.26, 0.88)], c, sw)
-    for v in (0.44, 0.58, 0.72):
-        _line(d, b, [(0.36, v), (0.64, v)], c, max(1, sw - 1))
-
-
-ICONS = {
-    "check": _check, "x": _x, "close": _x, "plus": _plus, "minus": _minus,
-    "arrow_right": _arrow_right, "arrow_left": _arrow_left,
-    "arrow_up": _arrow_up, "arrow_down": _arrow_down,
-    "trend_up": _trend_up, "trend_down": _trend_down,
-    "target": _target, "check_circle": _check_circle, "warning": _warning,
-    "info": _info, "star": _star, "clock": _clock, "calendar": _calendar,
-    "bar_chart": _bar_chart, "shield": _shield, "location": _location,
-    "lightbulb": _lightbulb, "gear": _gear, "person": _person, "people": _people,
-    "building": _building, "globe": _globe, "flag": _flag, "search": _search,
-    "bolt": _bolt, "cash": _cash, "rocket": _rocket, "mail": _mail, "doc": _doc,
-    "image": _image,
+import difflib
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+_DATA_FILE = Path(__file__).resolve().parent / "assets" / "lucide" / "icons.json"
+
+# The previous hand-drawn icon names → their Lucide icon, so existing decks
+# keep rendering (now in Lucide's line style).
+LEGACY_ALIASES = {
+    "arrow_down": "arrow-down",
+    "arrow_left": "arrow-left",
+    "arrow_right": "arrow-right",
+    "arrow_up": "arrow-up",
+    "bar_chart": "chart-column",
+    "bolt": "zap",
+    "building": "building",
+    "calendar": "calendar",
+    "cash": "banknote",
+    "check": "check",
+    "check_circle": "circle-check",
+    "clock": "clock",
+    "close": "x",
+    "doc": "file-text",
+    "flag": "flag",
+    "gear": "settings",
+    "globe": "globe",
+    "image": "image",
+    "info": "info",
+    "lightbulb": "lightbulb",
+    "location": "map-pin",
+    "mail": "mail",
+    "minus": "minus",
+    "people": "users",
+    "person": "user",
+    "plus": "plus",
+    "rocket": "rocket",
+    "search": "search",
+    "shield": "shield",
+    "star": "star",
+    "target": "target",
+    "trend_down": "trending-down",
+    "trend_up": "trending-up",
+    "warning": "triangle-exclamation-point",
+    "x": "x",
 }
 
-# Public names (deduped, stable order) for the skill catalogue and validation.
-ICON_NAMES = sorted(set(ICONS))
+DEFAULT_STROKE = 2.0  # Lucide's own line weight, in 24-grid units
 
 
-def draw_icon(draw, name, box, color, sw) -> bool:
-    """Stroke icon ``name`` into ``box`` (pixels) in ``color``. Returns False if
-    the name is unknown (caller may draw a fallback)."""
-    fn = ICONS.get(name)
-    if fn is None:
-        return False
-    fn(draw, box, color, max(1, int(sw)))
-    return True
+@lru_cache(maxsize=1)
+def _data() -> dict:
+    return json.loads(_DATA_FILE.read_text(encoding="utf-8"))
 
 
-def render_icon_png(name, size_px, color, sw=None) -> bytes | None:
-    """Render an icon to transparent-background PNG bytes (for .pptx embedding)."""
-    from PIL import Image, ImageDraw
+def _icons() -> dict:
+    return _data()["icons"]
 
-    if name not in ICONS:
+
+def _aliases() -> dict:
+    return _data().get("aliases") or {}
+
+
+def lucide_version() -> str:
+    return _data().get("version", "")
+
+
+def _lucide_names() -> list[str]:
+    return sorted(_icons())
+
+
+# Every current Lucide name (aliases and legacy names resolve too).
+ICON_NAMES: list[str] = _lucide_names()
+
+
+def resolve_icon_name(name: str | None) -> str | None:
+    """The Lucide icon ``name`` refers to, or ``None`` when unknown. Accepts
+    Lucide names in kebab or snake case, old Lucide names and legacy names."""
+    if not isinstance(name, str) or not name.strip():
         return None
-    ss = 3  # supersample for crisp edges, then downscale
-    n = max(16, int(size_px)) * ss
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    pad = n * 0.08
-    stroke = int(round((sw if sw else max(2.0, size_px * 0.09)) * ss))
-    draw_icon(d, name, (pad, pad, n - pad, n - pad), color, stroke)
-    img = img.resize((n // ss, n // ss), Image.LANCZOS)
-    buf = BytesIO()
-    img.save(buf, "PNG")
-    return buf.getvalue()
+    raw = name.strip().lower()
+    if raw in LEGACY_ALIASES:
+        return LEGACY_ALIASES[raw]
+    key = raw.replace("_", "-").replace(" ", "-")
+    icons = _icons()
+    if key in icons:
+        return key
+    return _aliases().get(key)
+
+
+def _hex(color) -> str:
+    if isinstance(color, str):
+        c = color.strip().lstrip("#")
+        return f"#{c[:6].upper()}" if len(c) >= 6 else "#000000"
+    r, g, b = (int(v) for v in tuple(color)[:3])
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+@lru_cache(maxsize=1024)
+def _render(lucide_name: str, size_px: int, color_hex: str, stroke: float) -> bytes:
+    import resvg_py
+
+    inner = _icons()[lucide_name]["svg"]
+    # viewBox padded by 1 unit on each side: with Lucide's own 1-unit margin,
+    # the glyph sits ~8% in from the box edge (as the hand-drawn set did).
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size_px}" height="{size_px}" '
+        f'viewBox="-1 -1 26 26" fill="none" stroke="{color_hex}" stroke-width="{stroke:g}" '
+        f'stroke-linecap="round" stroke-linejoin="round">{inner}</svg>'
+    )
+    return bytes(resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts=True))
+
+
+def render_icon_png(name, size_px, color, stroke: float | None = None) -> bytes | None:
+    """Render icon ``name`` as a transparent ``size_px``-square PNG in ``color``
+    (``(r, g, b)`` or ``#rrggbb``) with line weight ``stroke`` (24-grid units;
+    default 2). ``None`` for an unknown name."""
+    lucide_name = resolve_icon_name(name)
+    if lucide_name is None:
+        return None
+    size = max(8, int(round(size_px)))
+    weight = float(stroke) if stroke else DEFAULT_STROKE
+    return _render(lucide_name, size, _hex(color), round(weight, 2))
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9]+", (text or "").lower()) if w]
+
+
+def search_icons(query: str, limit: int = 12) -> list[tuple[str, list[str]]]:
+    """``[(name, tags)]`` for the icons best matching ``query``'s words: a word
+    in the icon's name counts most, then a whole tag, then part of a tag."""
+    words = _words(query)
+    if not words:
+        return []
+    scored = []
+    for name, entry in _icons().items():
+        parts = name.split("-")
+        tags = [t.lower() for t in entry.get("tags") or []]
+        tag_words = {w for t in tags for w in _words(t)}
+        score = 0.0
+        for w in words:
+            if w in parts:
+                score += 3
+            elif any(p.startswith(w) for p in parts):
+                score += 2
+            elif w in tag_words:
+                score += 1.5
+            elif any(w in t for t in tags):
+                score += 0.5
+        if score:
+            if name == "-".join(words):
+                score += 5
+            scored.append((-score, len(name), name, entry.get("tags") or []))
+    scored.sort()
+    return [(name, tags) for _s, _l, name, tags in scored[:max(1, limit)]]
+
+
+def suggest_icons(name: str, n: int = 5) -> list[str]:
+    """Close current names for an unknown ``name`` (spelling, then meaning)."""
+    key = (name or "").strip().lower().replace("_", "-").replace(" ", "-")
+    pool = list(_icons()) + list(_aliases()) + list(LEGACY_ALIASES)
+    out: list[str] = []
+    for cand in difflib.get_close_matches(key, pool, n=n, cutoff=0.6):
+        resolved = resolve_icon_name(cand)
+        if resolved and resolved not in out:
+            out.append(resolved)
+    for cand, _tags in search_icons(key.replace("-", " "), limit=n):
+        if cand not in out:
+            out.append(cand)
+    return out[:n]

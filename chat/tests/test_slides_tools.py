@@ -1340,3 +1340,62 @@ class RestoreDeckToolTests(TestCase):
 
     def test_restore_runs_first(self):
         self.assertTrue(RestoreDeckTool().runs_first({}))
+
+
+class IconValidationAndSearchTests(TestCase):
+    """Lucide icons: unknown names are refused with suggestions; the search tool
+    finds names and shows a contact sheet."""
+
+    def _deck(self, name, **extra):
+        return {"version": 1, "size": {"w": 960, "h": 540}, "slides": [{"id": "s1", "elements": [
+            {"id": "ic", "type": "icon", "x": 80, "y": 120, "w": 28, "h": 28, "name": name, **extra},
+        ]}]}
+
+    def test_unknown_icon_is_a_validation_issue_with_suggestions(self):
+        from chat.slides.schema import validate_deck
+
+        issues = validate_deck(self._deck("handshak"))
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0]["path"], "slides.0.elements.0.name")
+        self.assertIn("handshake", issues[0]["message"])
+        self.assertIn("slides_icon_search", issues[0]["message"])
+
+    def test_known_lucide_legacy_and_old_names_validate(self):
+        from chat.slides.schema import validate_deck
+
+        for name in ("flask-conical", "flask_conical", "trend_up", "alert-triangle"):
+            self.assertEqual(validate_deck(self._deck(name, stroke=1.5)), [], name)
+
+    def test_stroke_is_bounded(self):
+        from chat.slides.schema import validate_deck
+
+        self.assertTrue(validate_deck(self._deck("dna", stroke=9)))
+
+    def _search(self, **kw):
+        from chat.slide_tools import IconSearchTool
+
+        ctx = RunContext(run_id="r1", conversation_id="", user_id="")
+        tool = IconSearchTool()
+        tool.set_context(ctx)
+        return json.loads(tool._run(**kw)), ctx
+
+    def test_search_returns_names_and_a_contact_sheet(self):
+        result, ctx = self._search(query="lab flask", limit=6)
+        self.assertEqual(result["status"], "ok")
+        names = [i["name"] for i in result["icons"]]
+        self.assertIn("flask-conical", names)
+        self.assertLessEqual(len(names), 6)
+        self.assertEqual(len(ctx.pending_native_assets), 1)
+        self.assertEqual(ctx.pending_native_assets[0]["media_type"], "image/png")
+
+    def test_search_without_sheet_and_empty_query(self):
+        result, ctx = self._search(query="handshake", show=False)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(ctx.pending_native_assets, [])
+        result, _ = self._search(query="  ")
+        self.assertEqual(result["status"], "error")
+
+    def test_search_with_no_match(self):
+        result, ctx = self._search(query="zzzqqqxxv")
+        self.assertEqual(result["icons"], [])
+        self.assertEqual(ctx.pending_native_assets, [])

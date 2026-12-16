@@ -705,14 +705,28 @@ def render_harvey_png(color, value, size_px: int = 48) -> bytes:
     return buf.getvalue()
 
 
-def _draw_icon(draw, theme, el, scale):
+def _paste_icon(img, name, box, color, stroke=None) -> bool:
+    """Paste Lucide icon ``name`` into ``box`` (px) on ``img`` — the same PNG
+    the .pptx embeds, stretched to the box as PowerPoint stretches the picture.
+    False for an unknown name."""
     from chat.slides import icons
 
-    x, y, w, h = el["x"] * scale, el["y"] * scale, el["w"] * scale, el["h"] * scale
+    x, y, w, h = box
+    iw, ih = max(1, int(round(w))), max(1, int(round(h)))
+    png = icons.render_icon_png(name, max(iw, ih), color, stroke)
+    if png is None:
+        return False
+    glyph = Image.open(BytesIO(png)).convert("RGBA")
+    if glyph.size != (iw, ih):
+        glyph = glyph.resize((iw, ih), Image.LANCZOS)
+    img.paste(glyph, (int(round(x)), int(round(y))), glyph)
+    return True
+
+
+def _draw_icon(img, theme, el, scale):
+    box = (el["x"] * scale, el["y"] * scale, el["w"] * scale, el["h"] * scale)
     color = _rgb(theme, el.get("color") or "dk2", (50, 50, 50))
-    pad = min(w, h) * 0.08
-    sw = max(1, int(round(min(w, h) * 0.09)))
-    icons.draw_icon(draw, el.get("name") or "check", (x + pad, y + pad, x + w - pad, y + h - pad), color, sw)
+    _paste_icon(img, el.get("name") or "check", box, color, el.get("stroke"))
 
 
 def _inject_default_color(paragraphs, default_color):
@@ -1171,7 +1185,6 @@ def _draw_placeholder(img, x, y, w, h, *, token, scale, theme):
     """A tidy 'image goes here' slot — soft box + image glyph + a caption derived
     from the reservation token, so a reserved mockup/logo reads as intentional
     rather than broken."""
-    from chat.slides import icons
     from chat.slides.schema import image_placeholder_caption
 
     d = ImageDraw.Draw(img)
@@ -1187,7 +1200,7 @@ def _draw_placeholder(img, x, y, w, h, *, token, scale, theme):
     cap_y = y + h / 2 + (gs * 0.25 if has_glyph else -7 * scale)
     if has_glyph:
         gx, gy = x + (w - gs) / 2, y + h / 2 - gs * 0.72
-        icons.draw_icon(d, "image", (gx, gy, gx + gs, gy + gs), ink, max(1, int(1.4 * scale)))
+        _paste_icon(img, "image", (gx, gy, gs, gs), ink, 1.5)
     if tw < w - 8 * scale:
         d.text((x + (w - tw) / 2, cap_y), label, font=font, fill=ink)
 
@@ -2111,11 +2124,11 @@ def _draw_element(draw, img, theme, el, scale, resolver, bg=None):
         op = _opacity(el.get("opacity"))
         if op is not None and op < 1:
             layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-            _draw_icon(ImageDraw.Draw(layer), theme, el, scale)
+            _draw_icon(layer, theme, el, scale)
             layer = _apply_opacity(layer, op)
             img.paste(layer, (0, 0), layer)
         else:
-            _draw_icon(draw, theme, el, scale)
+            _draw_icon(img, theme, el, scale)
     elif etype == "image":
         _draw_image(img, theme, el, scale, resolver)
     elif etype == "table":
