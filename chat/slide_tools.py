@@ -282,6 +282,15 @@ class PreviewSlidesInput(ReasonBaseModel):
         default_factory=list,
         description="Slide ids to render and look at (max 4). Empty = the whole deck (capped).",
     )
+    keep_as_reference: bool = Field(
+        default=False,
+        description=(
+            "Also save each render as an image of this conversation and return its "
+            "[[image:<uuid>|]] token in `reference_tokens`, so you can pass it to "
+            "chat_generate_image as an input image (e.g. to keep a mockup in the deck's look). "
+            "Leave off for an ordinary check."
+        ),
+    )
     deck_name: str = Field(default="", description="Deck title. Empty = the active deck.")
 
 
@@ -1226,11 +1235,13 @@ class PreviewSlidesTool(ContextAwareTool):
     description: str = (
         "Render specific slides to images and view them so you can check text overflow, "
         "element collisions, and contrast before finishing. Preview only the slides you "
-        "changed (max 4). Empty = the whole deck (capped)."
+        "changed (max 4). Empty = the whole deck (capped). With keep_as_reference, each "
+        "render is also saved and returned as an image token you can use as a reference "
+        "image for chat_generate_image."
     )
     args_schema: type[BaseModel] = PreviewSlidesInput
 
-    def _run(self, slide_ids=None, deck_name: str = "", **kwargs) -> str:
+    def _run(self, slide_ids=None, deck_name: str = "", keep_as_reference: bool = False, **kwargs) -> str:
         from chat.slides import schema
 
         _thread, deck, error = _resolve_target(self, deck_name)
@@ -1243,14 +1254,20 @@ class PreviewSlidesTool(ContextAwareTool):
         ids = (ids or all_ids)[: schema.MAX_PREVIEW_SLIDES_PER_CALL]
         if not ids:
             return json.dumps({"status": "error", "message": "The deck has no slides to preview."})
-        return json.dumps(_render_and_attach(self, deck, ids))
+        return json.dumps(_render_and_attach(self, deck, ids, keep_as_reference=keep_as_reference))
 
 
-def _render_and_attach(tool, deck, ids: list[str]) -> dict:
+def _render_and_attach(tool, deck, ids: list[str], *, keep_as_reference: bool = False) -> dict:
     """Render ``ids`` on the worker (an AGENT_PREVIEW run), wait for it, and queue
     the images as native assets for the current reply. Returns the preview
     result dict (``status`` ok / unavailable) — shared by slides_preview_slide
-    and slides_read(include_render=True)."""
+    and slides_read(include_render=True).
+
+    With ``keep_as_reference`` each render is also copied to a thread-owned image
+    (``store_thread_image``, deduped by bytes) and its token returned in
+    ``reference_tokens``. The copy is needed because a deck's render asset is
+    deleted as soon as its slide changes; a thread image lives as long as the
+    thread, so the token stays valid as a ``chat_generate_image`` input."""
     from django.conf import settings
 
     from chat.models import SlideRenderRun
@@ -1293,8 +1310,11 @@ def _render_and_attach(tool, deck, ids: list[str]) -> dict:
             "message": "Rendering isn't available right now; proceed without a visual preview.",
         }
 
-    attached = _attach_images(tool, run, ids)
-    if attached == 0:
+    reference_tokens: dict[str, str] = {}
+    attached = _attach_images(
+        tool, run, ids, reference_tokens=reference_tokens if keep_as_reference else None,
+    )
+    if attached == 0 and not reference_tokens:
         return {
             "status": "unavailable",
             "message": (
@@ -1302,7 +1322,7 @@ def _render_and_attach(tool, deck, ids: list[str]) -> dict:
                 "this run is exhausted; proceed without a visual preview."
             ),
         }
-    return {
+    result = {
         "status": "ok",
         "previewed_count": attached,
         "previewed_slide_ids": ids,
@@ -1311,10 +1331,17 @@ def _render_and_attach(tool, deck, ids: list[str]) -> dict:
             "collisions, and low-contrast text; fix any issues before you finish."
         ),
     }
+    if keep_as_reference:
+        result["reference_tokens"] = reference_tokens
+    return result
 
 
-def _attach_images(tool, run, ids) -> int:
-    from chat.assets import image_asset_source
+def _attach_images(tool, run, ids, *, reference_tokens: dict | None = None) -> int:
+    """Queue each render as a native asset; returns how many were attached.
+    When ``reference_tokens`` is a dict, each render is also saved as a thread
+    image and its token stored under the slide id (even when the native-asset
+    budget is exhausted: the token doesn't need the preview)."""
+    from chat.assets import image_asset_source, image_token, store_thread_image
     from chat.models import Asset
 
     ctx = tool.context
@@ -1335,6 +1362,15 @@ def _attach_images(tool, run, ids) -> int:
                 continue
             with source.open("rb") as fh:
                 data = fh.read()
+            if reference_tokens is not None:
+                ref = store_thread_image(
+                    run.slide_set.thread,
+                    img_bytes=data,
+                    content_type=ct or "image/png",
+                    description=f"Render of slide {sid} (page {info.get('page')})",
+                    created_by=_tool_user(tool),
+                )
+                reference_tokens[sid] = image_token(ref.id, "")
             data, ct = _downscale_png(data, ct)
             if not ctx.try_add_native_asset({
                 "asset_id": sid,  # label only — unused by the pipeline drain

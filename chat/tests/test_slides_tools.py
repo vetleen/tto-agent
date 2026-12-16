@@ -1002,6 +1002,41 @@ class PreviewToolTests(TestCase):
         item = self.ctx.pending_native_assets[0]
         self.assertEqual(item["media_type"], "image/png")
         self.assertIn("Rendered slide s1", item["description"])
+        self.assertNotIn("reference_tokens", r)
+
+    def test_preview_keep_as_reference_returns_stable_thread_tokens(self):
+        from chat.assets import user_can_access_asset
+        from chat.models import Asset
+
+        tool = PreviewSlidesTool()
+        tool.set_context(self.ctx)
+        with mock.patch("chat.tasks.render_deck_task.delay", side_effect=self._fake_delay):
+            r = json.loads(tool._run(slide_ids=["s1"], keep_as_reference=True))
+        self.assertEqual(r["status"], "ok")
+        token = r["reference_tokens"]["s1"]
+        self.assertTrue(token.startswith("[[image:"))
+        asset_id = token[len("[[image:"):].split("|")[0]
+        ref = Asset.objects.get(pk=asset_id)
+        # A thread-owned copy, not the deck's render asset (deleted when the slide changes).
+        self.assertEqual(ref.thread_id, self.thread.id)
+        self.assertIsNone(ref.slide_set_id)
+        self.assertEqual(ref.created_by_id, self.user.id)
+        self.assertTrue(user_can_access_asset(self.user, ref))
+
+        # Re-previewing the unchanged slide reuses the same copy (dedupe by bytes).
+        with mock.patch("chat.tasks.render_deck_task.delay", side_effect=self._fake_delay):
+            r2 = json.loads(tool._run(slide_ids=["s1"], keep_as_reference=True))
+        self.assertEqual(r2["reference_tokens"]["s1"], token)
+
+    def test_preview_reference_token_survives_exhausted_native_budget(self):
+        tool = PreviewSlidesTool()
+        tool.set_context(self.ctx)
+        with mock.patch("chat.tasks.render_deck_task.delay", side_effect=self._fake_delay), \
+                mock.patch.object(type(self.ctx), "try_add_native_asset", return_value=False):
+            r = json.loads(tool._run(slide_ids=["s1"], keep_as_reference=True))
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["previewed_count"], 0)
+        self.assertIn("s1", r["reference_tokens"])
 
     def test_preview_broker_failure_is_graceful(self):
         tool = PreviewSlidesTool()
