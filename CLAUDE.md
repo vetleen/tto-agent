@@ -255,6 +255,16 @@ Both tools are in the Image Generation Tools toolkit and in `core.preferences.IM
 (withheld when no image model resolves) — **a new tool that calls the image model must be added
 there**.
 
+**Uploaded images are assets too.** An image attachment gets its own attachment-owned `Asset`
+(a copy of the stored, already downscaled bytes: `chat.assets.store_attachment_upload_image`)
+where its row is created: upload, re-attach and branch. `list_thread_attachments` sets
+`att.image_asset_id`, and `attachment_marker` then reads
+`[Attached: #N photo.jpg (image, [[image:<uuid>|]])]`, the token the image tools take; the user
+bubble shows the image as a thumbnail (`a.upload-thumb`) that opens the lightbox. **Never create
+this asset later for an existing upload** (no backfill, no lazy creation): the marker of an
+already-sent message would change and break the append-only history. Uploads from before
+2026-12-16, and images copied from a meeting, have no asset; re-attaching makes one.
+
 ## Transcription
 
 Two API paths, two models (`llm/transcription_registry.py`): **file** (`/v1/audio/transcriptions`
