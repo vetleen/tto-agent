@@ -1684,6 +1684,60 @@ class PayloadDataRoomValidationTests(TransactionTestCase):
         await communicator.disconnect()
 
     @patch("llm.get_llm_service")
+    async def test_payload_room_attached_to_precreated_thread(self, mock_get_service):
+        """A thread pre-created over HTTP (file upload first) keeps the room the user
+        picked in the new-chat composer: the message payload attaches it instead of
+        the empty DB state overwriting it. Additive — a linked room isn't dropped."""
+        mock_service = MagicMock()
+
+        async def mock_astream(*args, **kwargs):
+            return
+            yield
+
+        mock_service.astream = mock_astream
+        mock_get_service.return_value = mock_service
+
+        picked = await database_sync_to_async(DataRoom.objects.create)(
+            name="Picked", slug="payload-picked", created_by=self.user,
+        )
+        linked = await database_sync_to_async(DataRoom.objects.create)(
+            name="Linked", slug="payload-linked", created_by=self.user,
+        )
+        other_room = await database_sync_to_async(DataRoom.objects.create)(
+            name="Secret Room", slug="payload-secret-2", created_by=self.other,
+        )
+        thread = await database_sync_to_async(ChatThread.objects.create)(
+            created_by=self.user, title="Uploaded first",
+        )
+        await database_sync_to_async(ChatThreadDataRoom.objects.create)(
+            thread=thread, data_room=linked,
+        )
+
+        communicator = await self._connect()
+        await communicator.send_json_to({
+            "type": "chat.message",
+            "content": "Hello",
+            "thread_id": str(thread.id),
+            "data_room_ids": [picked.pk, other_room.pk],
+        })
+
+        def _linked_ids():
+            return set(
+                ChatThreadDataRoom.objects.filter(thread_id=thread.id)
+                .values_list("data_room_id", flat=True)
+            )
+
+        linked_ids = set()
+        for _ in range(50):
+            linked_ids = await database_sync_to_async(_linked_ids)()
+            if picked.pk in linked_ids:
+                break
+            await asyncio.sleep(0.1)
+        self.assertEqual(linked_ids, {picked.pk, linked.pk})
+
+        await communicator.disconnect()
+
+    @patch("llm.get_llm_service")
     async def test_inaccessible_skill_id_not_attached_from_payload(self, mock_get_service):
         """skill_ids in payload must be validated — inaccessible skills must not be attached."""
         mock_service = MagicMock()

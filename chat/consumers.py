@@ -2401,6 +2401,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         # Allow payload to specify data_room_ids (e.g. for new threads)
         payload_room_ids = data.get("data_room_ids")
+        payload_rooms_validated: list[int] = []
         if payload_room_ids and isinstance(payload_room_ids, list):
             validated = []
             for rid in payload_room_ids:
@@ -2408,6 +2409,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 if room:
                     validated.append(room["id"])
             self.data_room_ids = validated
+            payload_rooms_validated = validated
 
         # Allow payload to specify skill_ids — resolved after thread creation
         # so the payload value can override DB state when needed. None (key
@@ -2514,6 +2516,20 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 )
                 self.data_room_ids = thread_dr["data_room_ids"] if thread_dr else []
                 self.active_skill_ids = [s["id"] for s in skills_data]
+
+                # Payload data rooms the thread doesn't have yet are attached —
+                # the thread was pre-created over HTTP (file upload, canvas
+                # import) after the user picked a room in the new-chat composer,
+                # so the pick never reached the DB. Additive only: detaching goes
+                # through detach_data_room, never through a message payload.
+                if thread_dr is not None:
+                    missing_rooms = [
+                        rid for rid in payload_rooms_validated
+                        if rid not in self.data_room_ids
+                    ]
+                    if missing_rooms:
+                        await self._persist_data_room_links(thread.id, missing_rooms)
+                        self.data_room_ids = self.data_room_ids + missing_rooms
 
                 # Payload skills override DB state — handles the case where the
                 # thread was created without skills (e.g. by file upload) but the
