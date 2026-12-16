@@ -27,10 +27,14 @@ Use `chat_generate_image` with a prompt describing the image you want to create.
 
 ## Editing:
 
-To EDIT or restyle an existing image (one you just generated, or a data-room image
-you've viewed), pass its `[[image:<uuid>|]]` token in `input_images` together with a
-prompt describing the change. The tool saves the image and returns a token — paste
-that token into your reply to show it to the user.
+To EDIT or restyle an existing image (one you just generated, a data-room image
+you've viewed, or an image the user uploaded), pass its `[[image:<uuid>|]]` token in
+`input_images` together with a prompt describing the change. The tool saves the image
+and returns a token — paste that token into your reply to show it to the user.
+
+An uploaded image's token is in its marker on the user's message:
+`[Attached: #N photo.jpg (image, [[image:<uuid>|]])]`. A marker without a token is an
+older upload: ask the user to attach the image again.
 
 As a general rule, generate ONCE and present the result; don't regenerate or iterate
 on your own unless the user asks (or the image clearly missed what was requested).

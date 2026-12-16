@@ -1678,6 +1678,15 @@ def list_thread_attachments(thread_id):
         .select_related("message")
         .order_by("created_at")
     )
+    # An uploaded image's own Asset (chat.assets.store_attachment_upload_image):
+    # its token goes in the marker and the attachment tools' results.
+    from chat.assets import attachment_image_asset_ids
+
+    image_ids = attachment_image_asset_ids(
+        [a.id for a in atts if (a.content_type or "").startswith("image/")]
+    )
+    for a in atts:
+        a.image_asset_id = image_ids.get(a.id)
     return list(enumerate(atts, start=1))
 
 
@@ -1719,11 +1728,24 @@ def attachment_marker(number: int, att, *, still_processing: bool = False) -> st
     ``still_processing`` flags a file whose worker-side processing had not
     finished when the turn started (the hold timed out), so the model knows it
     is seeing extracted text at best and can re-view the file later.
+
+    An uploaded image that has its own Asset (``att.image_asset_id``, set by
+    ``list_thread_attachments``) also names its ``[[image:…]]`` token, which the
+    image tools take as an input image. The asset exists from upload or not at
+    all, so a marker never changes after its message was sent.
     """
     label = attachment_kind_label(att)
+    image_asset_id = getattr(att, "image_asset_id", None)
+    if image_asset_id:
+        label += f", {attachment_image_token(image_asset_id)}"
     if still_processing:
         label += "; still processing"
     return f"[Attached: #{number} {att.original_filename} ({label})]"
+
+
+def attachment_image_token(asset_id) -> str:
+    """The ``[[image:<uuid>|]]`` token for an uploaded image's Asset."""
+    return f"[[image:{asset_id}|]]"
 
 
 def image_edit_marker(image_id, mask_id) -> str:

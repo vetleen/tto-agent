@@ -150,6 +150,7 @@ def split_email_attachment(email_att, data: bytes, *, byte_budget: int, depth: i
 
 def attachment_json(att) -> dict:
     """The upload/reattach response entry for one attachment row."""
+    image_asset_id = getattr(att, "image_asset_id", None)
     return {
         "id": str(att.id),
         "filename": att.original_filename,
@@ -157,6 +158,9 @@ def attachment_json(att) -> dict:
         "size_bytes": att.size_bytes,
         "processing_state": att.processing_state,
         "parent_id": str(att.parent_id) if att.parent_id else None,
+        # An uploaded image's own Asset (set on the row object by the upload
+        # views), so the page can show it and open it for "Edit area".
+        "image_asset_id": str(image_asset_id) if image_asset_id else None,
     }
 
 

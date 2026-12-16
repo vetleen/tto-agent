@@ -242,6 +242,13 @@ class AttachmentViewTool(ContextAwareTool):
                 "this reply is exhausted."
             )
         result = {**base, "representation": "native", "note": "The image is attached below for you to view."}
+        image_asset_id = getattr(att, "image_asset_id", None)
+        if image_asset_id:
+            # The same token the [Attached: …] marker carries: an input image
+            # for the image tools.
+            from chat.services import attachment_image_token
+
+            result["image"] = attachment_image_token(image_asset_id)
         if mode == "extracted":
             result["note"] += " (Images are always shown natively.)"
         return json.dumps(result)

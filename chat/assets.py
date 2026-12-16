@@ -501,6 +501,68 @@ def store_attachment_image(
     return asset
 
 
+def store_attachment_upload_image(attachment, data, *, created_by=None):
+    """Give an uploaded image its own Asset, so it can be used like any other
+    picture (input to ``chat_generate_image`` / ``chat_upscale_image``, the
+    lightbox and its "Edit area"). Returns the asset, or ``None`` when the
+    attachment is not an image Pillow can open.
+
+    Call it only where the attachment row is created (upload, re-attach, branch):
+    the history marker names this asset (``chat.services.attachment_marker``), so
+    creating it later for an old upload would rewrite an earlier message.
+    """
+    import io
+
+    from PIL import Image, ImageOps
+
+    from chat.services import SUPPORTED_IMAGE_TYPES
+
+    if attachment.content_type not in SUPPORTED_IMAGE_TYPES or not data:
+        return None
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            width, height = ImageOps.exif_transpose(im).size
+    except Exception:
+        return None
+    asset = store_attachment_image(
+        attachment,
+        img_bytes=data,
+        content_type=attachment.content_type,
+        alt_text=attachment.original_filename or "",
+        created_by=created_by,
+    )
+    if asset.width != width or asset.height != height:
+        asset.width, asset.height = width, height
+        asset.save(update_fields=["width", "height"])
+    return asset
+
+
+def attachment_image_asset_ids(attachment_ids) -> dict:
+    """``{attachment id: asset id}`` for the uploaded images among
+    *attachment_ids* (see ``store_attachment_upload_image``). Pictures extracted
+    from a pdf/docx/pptx upload are not included: only an image attachment's own
+    asset."""
+    from chat.models import Asset
+
+    ids = [i for i in attachment_ids if i]
+    if not ids:
+        return {}
+    rows = (
+        Asset.objects.filter(
+            attachment_id__in=ids,
+            attachment__content_type__startswith="image/",
+            role=Asset.ROLE_EMBEDDED,
+            kind=Asset.KIND_IMAGE,
+        )
+        .order_by("created_at")
+        .values_list("attachment_id", "id")
+    )
+    out: dict = {}
+    for att_id, asset_id in rows:
+        out.setdefault(att_id, asset_id)
+    return out
+
+
 class AttachmentImageDescriber(EmbeddedImageDescriberBase):
     """Chat/meeting-attachment arm of the shared two-phase image describer
     (``documents.services.image_assets``): pictures extracted from an uploaded

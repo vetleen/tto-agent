@@ -304,6 +304,21 @@ def _thread_attachment_bytes(thread) -> int:
     )
 
 
+def _store_upload_image_asset(att, data, user):
+    """Give an image attachment its own Asset (``store_attachment_upload_image``)
+    and remember the id on the row object for ``attachment_json``. Never fails
+    the upload: without the asset the image is still a normal attachment."""
+    from chat.assets import store_attachment_upload_image
+
+    try:
+        asset = store_attachment_upload_image(att, data, created_by=user)
+    except Exception:
+        logger.exception("Could not store the image asset of attachment %s", att.id)
+        asset = None
+    att.image_asset_id = asset.id if asset is not None else None
+    return asset
+
+
 @login_required
 @require_POST
 def reattach_attachment(request, thread_id, attachment_id):
@@ -369,6 +384,7 @@ def reattach_attachment(request, thread_id, attachment_id):
         extracted_content=old.extracted_content,
     )
     new.file.save(old.original_filename[:255] or "file", ContentFile(data), save=True)
+    _store_upload_image_asset(new, data, request.user)
     if old.content_type in SUPPORTED_PPTX_TYPES:
         from chat.attachment_processing import mark_for_reprocessing
 
@@ -1875,6 +1891,7 @@ def thread_branch(request, thread_id):
                 email_ordinal=att.email_ordinal,
             )
             copy.file.save(att.original_filename[:255] or "file", ContentFile(data), save=True)
+            _store_upload_image_asset(copy, data, request.user)
             att_copies[att.id] = (att.parent_id, copy)
             if att.page_render_state != ChatAttachment.PageRenderState.NONE:
                 # A deck's slide renders belong to the source row; re-render for the copy.
@@ -2072,6 +2089,9 @@ def upload_attachments(request, thread_id):
                     content_type=media,
                     size_bytes=len(data),
                 )
+                # Its own Asset, so the image can be edited, marked and upscaled
+                # like a generated one (the history marker carries the token).
+                _store_upload_image_asset(att, data, request.user)
             else:
                 # Not a decodable image despite the MIME — store the raw bytes as-is.
                 att = ChatAttachment.objects.create(
