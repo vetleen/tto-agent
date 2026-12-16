@@ -30,14 +30,13 @@ logger = logging.getLogger(__name__)
 ATTACHMENT_VIEW_TEXT_CAP = 32_000
 
 
-class AttachmentViewInput(ReasonBaseModel):
-    attachment_number: int = Field(
-        description=(
-            "Which attachment to view, by its number in the '# Attachments' list in "
-            "your context (the same numbers appear in the [Attached: #N …] markers "
-            "on the user's messages)."
-        ),
-    )
+# Images per chat_attachment_view(images=…) call.
+MAX_VIEW_IMAGES = 4
+
+
+class _AttachmentViewFields(ReasonBaseModel):
+    """The view options shared by the main and the sub-agent tool."""
+
     mode: Literal["auto", "native", "extracted"] = Field(
         default="auto",
         description=(
@@ -65,6 +64,25 @@ class AttachmentViewInput(ReasonBaseModel):
         description=(
             "Extracted text only: character position to start from. A result that "
             "was cut off tells you the next_char_offset to continue with."
+        ),
+    )
+
+
+class AttachmentViewInput(_AttachmentViewFields):
+    attachment_number: int | None = Field(
+        default=None,
+        description=(
+            "Which attachment to view, by its number in the '# Attachments' list in "
+            "your context (the same numbers appear in the [Attached: #N …] markers "
+            "on the user's messages). Omit when you pass `images`."
+        ),
+    )
+    images: list[str] | None = Field(
+        default=None,
+        description=(
+            "Instead of an attachment number: the [[image:<uuid>|…]] tokens of images "
+            "from this conversation to look at again — an image you generated, a web "
+            f"image you viewed, an upload, or an image in a canvas. Up to {MAX_VIEW_IMAGES}."
         ),
     )
 
@@ -100,15 +118,22 @@ class AttachmentViewTool(ContextAwareTool):
         "numbered in its text). The result states which form you received "
         "(`representation`) and why, if it was degraded. Use `pages` to view part of "
         "a PDF or deck and mode='extracted' to read its text (long text is paged "
-        "with `char_offset`). A native view is only visible to you during the reply "
-        "in which you requested it — view the file again in a later reply if you "
-        "need to look at it again."
+        "with `char_offset`). You can also look again at images from this "
+        "conversation — an image you generated, a web image you viewed, an upload — "
+        "by passing their [[image:…]] tokens in `images` instead of a number. A "
+        "native view is only visible to you during the reply in which you requested "
+        "it — view the file again in a later reply if you need to look at it again."
     )
     args_schema: type[BaseModel] = AttachmentViewInput
 
     def end_label_for_result(self, result: dict) -> str | None:
         if not result:
             return None
+        if result.get("representation") == "images":
+            shown = sum(1 for i in (result.get("images") or []) if i.get("shown"))
+            if not shown:
+                return "Couldn't view image"
+            return f"Viewed {shown} image{'' if shown == 1 else 's'}"
         if result.get("status") != "ok":
             return "Couldn't view attachment"
         filename = result.get("filename") or "attachment"
@@ -134,15 +159,26 @@ class AttachmentViewTool(ContextAwareTool):
 
     def _run(
         self,
-        attachment_number: int,
+        attachment_number: int | None = None,
         mode: str = "auto",
         pages: str | None = None,
         char_offset: int = 0,
+        images: list[str] | None = None,
         **kwargs,
     ) -> str:
         from core.file_types import KIND_DOCX, KIND_EMAIL, KIND_IMAGE, KIND_PDF, KIND_PPTX, KIND_TEXT
 
         from chat.services import attachment_kind
+
+        if images and attachment_number is not None:
+            return _error("Pass either attachment_number or images, not both.")
+        if images:
+            return self._view_thread_images(images)
+        if attachment_number is None:
+            return _error(
+                "Pass attachment_number (a file from the '# Attachments' list) or "
+                "images (the [[image:…]] tokens of images from this conversation)."
+            )
 
         context = self.context
         att, err = self._resolve_attachment(attachment_number)
@@ -218,6 +254,88 @@ class AttachmentViewTool(ContextAwareTool):
                 ],
             })
         return att, None
+
+    # --- images from this conversation, by token ---------------------------
+
+    def _view_thread_images(self, images: list[str]) -> str:
+        """Show this conversation's own images again (generated, web-viewed,
+        uploaded, canvas) by their ``[[image:…]]`` tokens, downscaled for vision
+        and queued as native assets on the attachment pathway."""
+        import base64
+
+        from chat.assets import image_asset_source, image_token, thread_image_asset
+        from core.images import optimize_for_vision
+
+        context = self.context
+        thread_id = context.conversation_id if context else None
+        if not thread_id:
+            return _error("No thread context available.")
+        if not _supports(getattr(context, "model_id", None), "image"):
+            return _error("The current model cannot view images.")
+
+        refs = list(dict.fromkeys(r.strip() for r in images if r and r.strip()))
+        if not refs:
+            return _error("Pass at least one [[image:…]] token in images.")
+        if len(refs) > MAX_VIEW_IMAGES:
+            return _error(
+                f"Too many images ({len(refs)}); view at most {MAX_VIEW_IMAGES} per call."
+            )
+
+        user = _user(context)
+        entries = []
+        for ref in refs:
+            asset, reason = thread_image_asset(ref, user, thread_id)
+            if asset is None:
+                entries.append({"image": ref, "shown": False, "reason": reason})
+                continue
+            token = image_token(asset.id, "")
+            source, content_type = image_asset_source(asset)
+            data = None
+            if source is not None:
+                try:
+                    with source.open("rb") as fh:
+                        data = fh.read()
+                except Exception:
+                    logger.exception("chat_attachment_view: failed to read image %s", asset.id)
+            if not data:
+                entries.append({"image": token, "shown": False, "reason": "the image file can no longer be read"})
+                continue
+            optimized = optimize_for_vision(data)
+            if optimized is None:
+                entries.append({"image": token, "shown": False, "reason": "not a viewable image"})
+                continue
+            img_bytes, media_type = optimized
+            description = f"Image {token}"
+            if asset.description:
+                description += f" — {asset.description[:120]}"
+            if not context.try_add_native_asset({
+                "kind": "image",
+                "asset_id": token,
+                "b64": base64.b64encode(img_bytes).decode("ascii"),
+                "media_type": media_type or content_type or "image/png",
+                "description": description,
+            }, pathway="attachment"):
+                entries.append({
+                    "image": token, "shown": False,
+                    "reason": "the attachment budget for this reply is exhausted",
+                })
+                continue
+            entries.append({"image": token, "shown": True})
+
+        shown = sum(1 for e in entries if e["shown"])
+        result = {
+            "status": "ok" if shown else "error",
+            "representation": "images",
+            "images": entries,
+        }
+        if shown:
+            result["note"] = (
+                "The image is attached below for you to view."
+                if shown == 1 else "The images are attached below for you to view."
+            )
+        else:
+            result["message"] = "None of the images could be shown."
+        return json.dumps(result)
 
     # --- per-kind paths -------------------------------------------------
 
@@ -475,7 +593,8 @@ class AttachmentViewTool(ContextAwareTool):
         return json.dumps(result)
 
 
-class SubagentAttachmentViewInput(AttachmentViewInput):
+class SubagentAttachmentViewInput(_AttachmentViewFields):
+    # No ``images``: a sub-agent sees only the files the orchestrator shared.
     attachment_number: int = Field(
         description=(
             "Which file to view, by its number in the '# Files shared by the "

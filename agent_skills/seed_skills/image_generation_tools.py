@@ -32,6 +32,9 @@ you've viewed, or an image the user uploaded), pass its `[[image:<uuid>|]]` toke
 `input_images` together with a prompt describing the change. The tool saves the image
 and returns a token — paste that token into your reply to show it to the user.
 
+A generated image is only visible to you in the reply that made it; to look at it again
+in a later reply, view it with `chat_attachment_view(images=[<token>])`.
+
 An uploaded image's token is in its marker on the user's message:
 `[Attached: #N photo.jpg (image, [[image:<uuid>|]])]`. A marker without a token is an
 older upload: ask the user to attach the image again.

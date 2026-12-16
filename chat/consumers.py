@@ -3477,11 +3477,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
         else:
             tools = [t for t in all_tools if t not in DATA_ROOM_TOOL_NAMES]
 
-        # chat_attachment_view only when the thread has a sent attachment to view.
+        # chat_attachment_view only when the thread has something to view: a sent
+        # attachment, or an image of its own (a generated comp, a web image) that
+        # the tool can show again by token.
         if (
             "chat_attachment_view" in tools
             and thread_id
-            and not await self._thread_has_sent_attachments(thread_id)
+            and not await self._thread_has_viewable_files(thread_id)
         ):
             tools = [t for t in tools if t != "chat_attachment_view"]
 
@@ -6056,11 +6058,18 @@ class ChatConsumer(AsyncWebsocketConsumer):
         return list_thread_attachments(thread_id)
 
     @database_sync_to_async
-    def _thread_has_sent_attachments(self, thread_id) -> bool:
-        from chat.models import ChatAttachment
+    def _thread_has_viewable_files(self, thread_id) -> bool:
+        """A sent attachment, or an image owned by the thread or one of its
+        messages or canvases (``chat_attachment_view(images=…)`` shows those)."""
+        from django.db.models import Q
 
-        return ChatAttachment.objects.filter(
-            thread_id=thread_id, message__isnull=False
+        from chat.models import Asset, ChatAttachment
+
+        if ChatAttachment.objects.filter(thread_id=thread_id, message__isnull=False).exists():
+            return True
+        return Asset.objects.filter(
+            Q(thread_id=thread_id) | Q(message__thread_id=thread_id) | Q(canvas__thread_id=thread_id),
+            kind=Asset.KIND_IMAGE, role=Asset.ROLE_EMBEDDED,
         ).exists()
 
     @database_sync_to_async

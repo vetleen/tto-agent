@@ -445,3 +445,200 @@ class AttachmentViewGatingTests(TransactionTestCase):
             is_loop_turn=False, thread_id=str(self.thread.id)
         )
         self.assertIn("chat_attachment_view", tools)
+
+    async def test_offered_with_a_generated_image_and_no_attachments(self):
+        from chat.assets import store_thread_image
+
+        with _IN_MEMORY_STORAGE:
+            await database_sync_to_async(store_thread_image)(
+                self.thread, img_bytes=_png_bytes(), content_type="image/png",
+                description="comp", created_by=self.user,
+            )
+            tools, _ = await self._consumer()._resolve_selected_tools(
+                is_loop_turn=False, thread_id=str(self.thread.id)
+            )
+        self.assertIn("chat_attachment_view", tools)
+
+    async def test_hidden_with_neither_attachments_nor_images(self):
+        tools, _ = await self._consumer()._resolve_selected_tools(
+            is_loop_turn=False, thread_id=str(self.thread.id)
+        )
+        self.assertNotIn("chat_attachment_view", tools)
+
+
+def _big_png(w: int = 3000, h: int = 1700) -> bytes:
+    """A noisy PNG larger than the vision cap, so optimize_for_vision shrinks it."""
+    import os
+
+    from PIL import Image
+
+    img = Image.frombytes("RGB", (w, h), os.urandom(w * h * 3))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@_IN_MEMORY_STORAGE
+class ThreadImageViewTests(TestCase):
+    """chat_attachment_view(images=[tokens]): this conversation's own images, again."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="imgview@test.com", password="pass")
+        self.thread = ChatThread.objects.create(created_by=self.user)
+
+    def _store(self, thread=None, body=None, **kw):
+        from chat.assets import image_token, store_thread_image
+
+        asset = store_thread_image(
+            thread or self.thread, img_bytes=body or _png_bytes(), content_type="image/png",
+            description="A comp of the problem slide", created_by=self.user, **kw,
+        )
+        return asset, image_token(asset.id, "")
+
+    def _view(self, args, model_id=None, budget=None):
+        ctx = RunContext.create(user_id=self.user.pk, conversation_id=str(self.thread.id))
+        ctx.model_id = model_id
+        tool = AttachmentViewTool()
+        tool.set_context(ctx)
+        if budget is not None:
+            with override_settings(NATIVE_ASSET_BUDGET_B64_BYTES=budget):
+                return json.loads(tool.invoke(args)), ctx
+        return json.loads(tool.invoke(args)), ctx
+
+    def test_generated_image_is_shown_natively(self):
+        _, token = self._store()
+        result, ctx = self._view({"images": [token]})
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["representation"], "images")
+        self.assertEqual(result["images"], [{"image": token, "shown": True}])
+        self.assertEqual(len(ctx.pending_native_assets), 1)
+        item = ctx.pending_native_assets[0]
+        self.assertEqual(item["_pathway"], "attachment")
+        self.assertEqual(item["asset_id"], token)
+        self.assertIn("A comp of the problem slide", item["description"])
+
+    def test_large_image_is_downscaled(self):
+        import base64
+
+        from PIL import Image
+
+        _, token = self._store(body=_big_png())
+        result, ctx = self._view({"images": [token]})
+        self.assertEqual(result["status"], "ok")
+        data = base64.b64decode(ctx.pending_native_assets[0]["b64"])
+        with Image.open(io.BytesIO(data)) as img:
+            self.assertLessEqual(max(img.size), 1568)
+
+    def test_several_tokens_and_duplicates(self):
+        _, t1 = self._store()
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), (200, 0, 0)).save(buf, format="PNG")
+        _, t3 = self._store(body=buf.getvalue())
+        result, ctx = self._view({"images": [t1, t1, t3]})
+        self.assertEqual([e["image"] for e in result["images"]], [t1, t3])
+        self.assertEqual(len(ctx.pending_native_assets), 2)
+
+    def test_more_than_four_is_refused(self):
+        _, token = self._store()
+        tokens = [token] + [f"[[image:00000000-0000-0000-0000-00000000000{i}|]]" for i in range(4)]
+        result, ctx = self._view({"images": tokens})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("at most 4", result["message"])
+        self.assertEqual(ctx.pending_native_assets, [])
+
+    def test_other_threads_and_users_images_are_refused(self):
+        other_thread = ChatThread.objects.create(created_by=self.user)
+        _, mine_elsewhere = self._store(thread=other_thread)
+        stranger = User.objects.create_user(email="stranger@test.com", password="pass")
+        theirs = ChatThread.objects.create(created_by=stranger)
+        _, their_token = self._store(thread=theirs)
+        result, ctx = self._view({"images": [mine_elsewhere, their_token]})
+        self.assertEqual(result["status"], "error")
+        self.assertTrue(all(not e["shown"] for e in result["images"]))
+        self.assertIn("not an image from this conversation", result["images"][0]["reason"])
+        self.assertEqual(ctx.pending_native_assets, [])
+
+    def test_masks_and_page_renders_are_refused(self):
+        mask, _ = self._store()
+        mask.role = Asset.ROLE_MASK
+        mask.save(update_fields=["role"])
+        result, _ = self._view({"images": [str(mask.id)]})
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["images"][0]["reason"], "no image with this token")
+
+    def test_data_room_image_is_refused_with_a_hint(self):
+        from documents.models import DataRoom, DataRoomDocument, DataRoomDocumentVersion
+
+        room = DataRoom.objects.create(name="R", slug="r-tiv", created_by=self.user)
+        doc = DataRoomDocument.objects.create(
+            data_room=room, uploaded_by=self.user, original_filename="c.png",
+            mime_type="image/png", doc_index=1, status=DataRoomDocument.Status.READY,
+        )
+        version = DataRoomDocumentVersion.objects.create(
+            document=doc, parser_type="image", mime_type="image/png",
+            native_blob=ContentFile(_png_bytes(), name="c.png"),
+        )
+        asset = Asset.objects.create(version=version, kind=Asset.KIND_IMAGE, content_type="image/png")
+        result, _ = self._view({"images": [str(asset.id)]})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("document_view_native", result["images"][0]["reason"])
+
+    def test_redacted_message_image_is_refused(self):
+        msg = ChatMessage.objects.create(thread=self.thread, role="assistant", content="x", is_redacted=True)
+        asset = Asset(message=msg, kind=Asset.KIND_IMAGE, content_type="image/png")
+        asset.blob.save(f"{asset.id}.png", ContentFile(_png_bytes()), save=True)
+        result, _ = self._view({"images": [str(asset.id)]})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("content safety", result["images"][0]["reason"])
+
+    def test_mixed_good_and_bad_tokens(self):
+        _, token = self._store()
+        result, ctx = self._view({"images": [token, "not-a-token"]})
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["images"][0], {"image": token, "shown": True})
+        self.assertFalse(result["images"][1]["shown"])
+        self.assertEqual(len(ctx.pending_native_assets), 1)
+
+    def test_both_or_neither_argument_is_an_error(self):
+        _, token = self._store()
+        result, _ = self._view({"images": [token], "attachment_number": 1})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("not both", result["message"])
+        result, _ = self._view({})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("attachment_number", result["message"])
+
+    def test_non_vision_model_is_an_error(self):
+        _, token = self._store()
+        with patch("llm.display.supports_modality", return_value=False):
+            result, ctx = self._view({"images": [token]}, model_id="text-only")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("cannot view images", result["message"])
+        self.assertEqual(ctx.pending_native_assets, [])
+
+    def test_exhausted_budget_is_reported_per_image(self):
+        _, token = self._store()
+        result, ctx = self._view({"images": [token]}, budget=10)
+        self.assertEqual(result["status"], "error")
+        self.assertIn("budget", result["images"][0]["reason"])
+        self.assertEqual(ctx.pending_native_assets, [])
+
+    def test_end_label(self):
+        tool = AttachmentViewTool()
+        self.assertEqual(
+            tool.end_label_for_result({"representation": "images", "images": [{"shown": True}, {"shown": True}]}),
+            "Viewed 2 images",
+        )
+        self.assertEqual(
+            tool.end_label_for_result({"representation": "images", "images": [{"shown": False}]}),
+            "Couldn't view image",
+        )
+
+    def test_subagent_tool_has_no_images_argument(self):
+        from chat.attachment_tools import SubagentAttachmentViewTool
+
+        fields = SubagentAttachmentViewTool().args_schema.model_fields
+        self.assertNotIn("images", fields)
+        self.assertTrue(fields["attachment_number"].is_required())

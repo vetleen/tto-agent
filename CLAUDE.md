@@ -493,7 +493,13 @@ Runtime nudge tells the model to use it.
 **Native files (images/PDFs/decks)**: chat attachments are sent to the model natively only on
 the turn they were uploaded (`ChatConsumer._enrich_with_attachments`: user entries after the
 last assistant entry); older messages carry `[Attached: #N …]` markers and the agent
-re-views files with `chat_attachment_view` (numbers from `list_thread_attachments`). The
+re-views files with `chat_attachment_view` (numbers from `list_thread_attachments`). The same
+tool re-shows the thread's own images by token (`images=[[[image:…]]…]`, up to 4:
+`chat.assets.thread_image_asset` — `role=embedded` assets owned by the thread or its
+messages/canvases/decks/attachments, never data-room images, masks or page renders; downscaled
+with `optimize_for_vision`), so a generated comp can be looked at again in a later turn; the
+tool is offered when the thread has a sent attachment or such an image. The sub-agent twin has
+no `images` argument. The
 orchestrator shares attachments with a sub-agent via `chat_subagent_create(attachments=[N…])`
 (ids + numbers on `SubAgentRun.shared_attachments`, an email brings its split-out files); the
 sub-agent's prompt lists them and `subagent_attachment_view` (a subclass limited to those ids,

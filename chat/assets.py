@@ -205,6 +205,56 @@ def user_can_access_asset(user, asset) -> bool:
     return False
 
 
+def thread_image_asset(ref: str, user, thread_id) -> tuple[object | None, str]:
+    """Resolve an ``[[image:uuid|…]]`` token (or bare uuid) to one of *this
+    conversation's own* images → ``(asset, "")`` or ``(None, reason)``.
+
+    Used by ``chat_attachment_view(images=…)`` to show an image again in a later
+    reply. Only ordinary pictures (``role=embedded``; never a mask or a page
+    render) owned by the thread itself or by one of its messages, canvases, decks
+    or attachments. Data-room images are refused (the document tools view those,
+    with their quarantine checks), and so is anything on a redacted message.
+    """
+    from chat.image_tools import _UUID_RE
+    from chat.models import Asset
+
+    m = _UUID_RE.search(ref or "")
+    if not m:
+        return None, "not an image token"
+    asset = (
+        Asset.objects.select_related(
+            "message", "canvas", "slide_set", "attachment", "attachment__message",
+        )
+        .filter(id=m.group(0), kind=Asset.KIND_IMAGE, role=Asset.ROLE_EMBEDDED)
+        .first()
+    )
+    if asset is None:
+        return None, "no image with this token"
+    if asset.version_id:
+        return None, (
+            "a data-room image — view it with the document tools "
+            "(document_view_native) instead"
+        )
+    owner_thread = (
+        asset.thread_id
+        or (asset.message.thread_id if asset.message_id else None)
+        or (asset.canvas.thread_id if asset.canvas_id else None)
+        or (asset.slide_set.thread_id if asset.slide_set_id else None)
+        or (asset.attachment.thread_id if asset.attachment_id else None)
+    )
+    if owner_thread is None or str(owner_thread) != str(thread_id):
+        return None, "not an image from this conversation"
+    if user is None or not user_can_access_asset(user, asset):
+        return None, "not an image from this conversation"
+    if (asset.message_id and asset.message.is_redacted) or (
+        asset.attachment_id
+        and asset.attachment.message_id
+        and asset.attachment.message.is_redacted
+    ):
+        return None, "removed by the content safety system"
+    return asset, ""
+
+
 def store_canvas_image(
     canvas, *, img_bytes, content_type, description="", alt_text="", created_by=None, dedupe=True
 ):
