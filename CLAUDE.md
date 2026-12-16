@@ -231,6 +231,14 @@ masked-edit roles go in through `HttpOptions.extra_body` (`_request_http_options
 needs `langchain-google-genai` ≥ 4.4.3 and `langchain-core` ≥ 1.7.5 (every provider's chat path),
 so the bump is its own piece of work.
 
+**Busy provider: our own backoff.** Nano Banana 3 runs on Vertex's shared capacity, so a call can
+get an intermittent 429 (or 503) that is not our quota. `_generate_with_retry` retries those two
+codes only (`_RETRY_DELAYS_S` 2/4/8/16 s with jitter, 5 attempts); a still-busy provider raises
+`ImageCapacityError`, which the image tools turn into `_PROVIDER_BUSY_MESSAGE` (`retryable: true`,
+"don't call again immediately"). **Do not switch to the SDK's `HttpRetryOptions`**: it also retries
+every httpx timeout, whatever status codes it is given, which with the 120 s / 300 s timeouts would
+hold a turn for minutes and could pay for an image twice.
+
 **Marked-area edits.** In the image lightbox, "Edit area" (`static/js/image-mask-painter.js`, shown
 when the user's image model has `supports_mask`) paints strokes on a canvas the image's natural
 size and posts a black/white PNG to `chat_upload_image_mask`. `chat.assets.store_thread_mask`

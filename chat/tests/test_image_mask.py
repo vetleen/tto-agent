@@ -24,7 +24,7 @@ from chat.consumers import ChatConsumer
 from chat.image_tools import ChatGenerateImageTool, ChatUpscaleImageTool
 from chat.models import Asset, ChatMessage, ChatThread
 from chat.services import image_edit_marker
-from llm.service.image_generation_service import ImageGenerationResult
+from llm.service.image_generation_service import ImageCapacityError, ImageGenerationResult
 from llm.types.context import RunContext
 
 User = get_user_model()
@@ -339,6 +339,17 @@ class UpscaleToolTests(_ToolBase):
                 self.assertEqual(result["status"], "error")
                 self.assertIn(expected, result["message"])
         self.assertEqual(self.fake.upscales, [])
+
+    def test_provider_at_capacity(self):
+        before = Asset.objects.filter(thread=self.thread).count()
+        with patch.object(
+            self.fake, "upscale", side_effect=ImageCapacityError("at capacity (429)")
+        ):
+            result = self._invoke({"image": image_token(self.image.id, "")})
+        self.assertEqual(result["status"], "error")
+        self.assertTrue(result["retryable"])
+        self.assertIn("Do not call again immediately", result["message"])
+        self.assertEqual(Asset.objects.filter(thread=self.thread).count(), before)
 
     def test_size_cap(self):
         with override_settings(IMAGE_MAX_SIZE="2K"):

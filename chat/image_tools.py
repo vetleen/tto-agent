@@ -112,6 +112,7 @@ class ChatGenerateImageTool(ContextAwareTool):
     ) -> str:
         from chat.assets import image_token, store_thread_image
         from llm.service.image_generation_service import (
+            ImageCapacityError,
             ImageGenerationError,
             get_image_generation_service,
         )
@@ -192,6 +193,9 @@ class ChatGenerateImageTool(ContextAwareTool):
             )
         except ImageGenerationError as exc:
             return json.dumps({"status": "error", "message": str(exc)})
+        except ImageCapacityError:
+            logger.warning("chat_generate_image: provider at capacity after retries")
+            return _provider_busy_result()
         except Exception as exc:  # transport / API failure
             logger.exception("chat_generate_image failed")
             return json.dumps(
@@ -242,6 +246,22 @@ class ChatGenerateImageTool(ContextAwareTool):
                 "message": message,
             }
         )
+
+
+# The service has already backed off and retried by the time this is returned,
+# so the message steers the agent away from an immediate repeat call.
+_PROVIDER_BUSY_MESSAGE = (
+    "The image provider is at capacity right now. This call was already retried "
+    "for about 30 seconds. Do not call again immediately: finish the other work in "
+    "this turn first, then try this image once more, and if it still fails tell "
+    "the user it can be retried in a few minutes."
+)
+
+
+def _provider_busy_result() -> str:
+    return json.dumps(
+        {"status": "error", "message": _PROVIDER_BUSY_MESSAGE, "retryable": True}
+    )
 
 
 def _resolve_options(info, size, background, effort):
@@ -473,6 +493,7 @@ class ChatUpscaleImageTool(ContextAwareTool):
         from chat.assets import image_token, store_thread_image
         from llm.image_generation_registry import image_size_allowed
         from llm.service.image_generation_service import (
+            ImageCapacityError,
             ImageGenerationError,
             get_image_generation_service,
         )
@@ -511,6 +532,9 @@ class ChatUpscaleImageTool(ContextAwareTool):
             )
         except ImageGenerationError as exc:
             return json.dumps({"status": "error", "message": str(exc)})
+        except ImageCapacityError:
+            logger.warning("chat_upscale_image: provider at capacity after retries")
+            return _provider_busy_result()
         except Exception as exc:  # transport / API failure
             logger.exception("chat_upscale_image failed")
             return json.dumps({"status": "error", "message": f"Image upscaling failed: {exc}"})

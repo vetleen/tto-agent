@@ -16,7 +16,11 @@ from django.test import TestCase, override_settings
 from chat.assets import image_token, store_thread_image
 from chat.image_tools import ChatGenerateImageTool
 from chat.models import ChatThread, Asset
-from llm.service.image_generation_service import ImageGenerationError, ImageGenerationResult
+from llm.service.image_generation_service import (
+    ImageCapacityError,
+    ImageGenerationError,
+    ImageGenerationResult,
+)
 from llm.types.context import RunContext
 
 User = get_user_model()
@@ -137,6 +141,17 @@ class ChatGenerateImageToolTests(TestCase):
             result = self._invoke({"prompt": "x"})
         self.assertEqual(result["status"], "error")
         self.assertIn("blocked", result["message"].lower())
+        self.assertEqual(Asset.objects.filter(thread=self.thread).count(), 0)
+
+    def test_provider_at_capacity_tells_the_agent_not_to_retry_at_once(self):
+        fake = _FakeService(exc=ImageCapacityError("at capacity (429) on all 5 attempts"))
+        with _patch_prefs(), _patch_service(fake):
+            result = self._invoke({"prompt": "x"})
+        self.assertEqual(result["status"], "error")
+        self.assertTrue(result["retryable"])
+        self.assertIn("at capacity", result["message"])
+        self.assertIn("Do not call again immediately", result["message"])
+        self.assertNotIn("429", result["message"])
         self.assertEqual(Asset.objects.filter(thread=self.thread).count(), 0)
 
     def test_new_aspect_ratio_passes_through(self):

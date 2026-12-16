@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import random
 import threading
 import time
 from dataclasses import dataclass
@@ -41,6 +42,18 @@ _IMAGE_GEN_TIMEOUT_MS = 120_000
 # thinking, 2026-12-15); leave room for high thinking on top.
 _IMAGE_GEN_LARGE_TIMEOUT_MS = 300_000
 _LARGE_IMAGE_SIZES = frozenset({"4K"})
+
+# The provider answers 429 / 503 at once when its shared capacity for the model
+# is busy (Vertex "dynamic shared quota": intermittent, not our own quota), so
+# the call is retried here with backoff. Nothing was generated, so a retry can't
+# bill twice. Deliberately not the SDK's ``HttpRetryOptions``: that also retries
+# every httpx timeout, which with the timeouts above could hold a turn for many
+# minutes and pay for an image that was generated but never read.
+_RETRY_STATUS_CODES = frozenset({429, 503})
+# Seconds before each retry (so 5 attempts in all), each scaled by a random
+# factor in ``_RETRY_JITTER`` so parallel calls don't retry in step.
+_RETRY_DELAYS_S = (2, 4, 8, 16)
+_RETRY_JITTER = (0.75, 1.25)
 
 BACKGROUND_TRANSPARENT = "transparent"
 TASK_UPSCALE = "upscale"
@@ -83,6 +96,10 @@ class ImageGenerationResult:
 class ImageGenerationError(LLMProviderError):
     """The provider returned no usable image — a safety block, refusal, or
     empty response. Carries a user-facing message the tool can surface."""
+
+
+class ImageCapacityError(LLMProviderError):
+    """The provider was still at capacity (429 / 503) after every retry."""
 
 
 class ImageGenerationService:
@@ -186,7 +203,7 @@ class ImageGenerationService:
                 thinking_level=thinking_level,
                 task=task,
             )
-        except ImageGenerationError as exc:
+        except (ImageGenerationError, ImageCapacityError) as exc:
             duration_ms = int((time.perf_counter() - t0) * 1000)
             log_image_generation_error(
                 model_id, context, exc, duration_ms, prompt=prompt, is_edit=is_edit
@@ -340,8 +357,8 @@ class ImageGenerationService:
             config_kwargs["http_options"] = types.HttpOptions(**http_options)
 
         config = types.GenerateContentConfig(**config_kwargs)
-        response = client.models.generate_content(
-            model=info.api_model, contents=contents, config=config
+        response = _generate_with_retry(
+            client, model=info.api_model, contents=contents, config=config
         )
 
         img_bytes, media_type = _extract_image(response)
@@ -355,6 +372,32 @@ class ImageGenerationService:
 # ---------------------------------------------------------------------------
 # Request / response helpers
 # ---------------------------------------------------------------------------
+
+
+def _generate_with_retry(client, *, model, contents, config):
+    """``generate_content``, retried with backoff while the provider is at
+    capacity (``_RETRY_STATUS_CODES``). Any other failure, timeouts included, is
+    raised at once; a still-busy provider ends as ``ImageCapacityError``."""
+    from google.genai import errors
+
+    attempts = len(_RETRY_DELAYS_S) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            return client.models.generate_content(model=model, contents=contents, config=config)
+        except errors.APIError as exc:
+            if exc.code not in _RETRY_STATUS_CODES:
+                raise
+            if attempt == attempts:
+                raise ImageCapacityError(
+                    f"The image provider was at capacity ({exc.code}) "
+                    f"on all {attempts} attempts"
+                ) from exc
+            delay = _RETRY_DELAYS_S[attempt - 1] * random.uniform(*_RETRY_JITTER)
+            logger.info(
+                "Image generation: provider busy (%s), model=%s attempt=%d/%d, retrying in %.1fs",
+                exc.code, model, attempt, attempts, delay,
+            )
+            time.sleep(delay)
 
 
 def _raw_contents(prompt, input_images):

@@ -24,6 +24,7 @@ from llm.image_generation_registry import (
     normalize_image_model_ids,
 )
 from llm.service.image_generation_service import (
+    ImageCapacityError,
     ImageGenerationError,
     ImageGenerationService,
     InputImage,
@@ -484,6 +485,93 @@ class RequestShapeTests(SimpleTestCase):
         config = self._config(image_size="4K", background="transparent")
         self.assertEqual(config.http_options.timeout, 300_000)
         self.assertIsNotNone(config.http_options.extra_body)
+
+
+def _api_error(code, status):
+    from google.genai import errors
+
+    cls = errors.ClientError if code < 500 else errors.ServerError
+    return cls(code, {"error": {"code": code, "status": status, "message": "nope"}})
+
+
+class CapacityRetryTests(TestCase):
+    """429 / 503 are retried with backoff; nothing else is."""
+
+    def _run(self, side_effect):
+        """Call ``_call_gemini`` on a fake client; returns ``(client, sleep)``
+        and the outcome (result tuple or the raised exception)."""
+        client = MagicMock()
+        client.models.generate_content.side_effect = side_effect
+        info = get_image_generation_model_info(NB3)
+        with patch.object(ImageGenerationService, "_client", return_value=client), patch(
+            "llm.service.image_generation_service.time.sleep"
+        ) as sleep:
+            try:
+                outcome = ImageGenerationService()._call_gemini(info, "a leaf", [], None)
+            except Exception as exc:  # noqa: BLE001 - the outcome under test
+                outcome = exc
+        return client.models.generate_content, sleep, outcome
+
+    def test_busy_then_success_is_retried(self):
+        for code, status in ((429, "RESOURCE_EXHAUSTED"), (503, "UNAVAILABLE")):
+            with self.subTest(code=code):
+                call, sleep, outcome = self._run([_api_error(code, status), _image_response()])
+                self.assertEqual(outcome[0], b"IMG")
+                self.assertEqual(call.call_count, 2)
+                self.assertEqual(sleep.call_count, 1)
+                delay = sleep.call_args.args[0]
+                self.assertGreaterEqual(delay, 1.5)
+                self.assertLessEqual(delay, 2.5)
+                # The retry sends the identical request.
+                self.assertEqual(call.call_args_list[0], call.call_args_list[1])
+
+    def test_delays_back_off(self):
+        errors_ = [_api_error(429, "RESOURCE_EXHAUSTED")] * 4
+        call, sleep, outcome = self._run(errors_ + [_image_response()])
+        self.assertEqual(outcome[0], b"IMG")
+        self.assertEqual(call.call_count, 5)
+        delays = [c.args[0] for c in sleep.call_args_list]
+        for delay, base in zip(delays, (2, 4, 8, 16), strict=True):
+            self.assertGreaterEqual(delay, base * 0.75)
+            self.assertLessEqual(delay, base * 1.25)
+
+    def test_still_busy_raises_capacity_error(self):
+        call, sleep, outcome = self._run([_api_error(429, "RESOURCE_EXHAUSTED")] * 5)
+        self.assertIsInstance(outcome, ImageCapacityError)
+        self.assertEqual(outcome.__cause__.code, 429)
+        self.assertEqual(call.call_count, 5)
+        self.assertEqual(sleep.call_count, 4)
+
+    def test_other_failures_are_not_retried(self):
+        import httpx
+
+        failures = [
+            _api_error(400, "INVALID_ARGUMENT"),
+            _api_error(500, "INTERNAL"),
+            _api_error(504, "DEADLINE_EXCEEDED"),
+            httpx.ReadTimeout("timed out"),
+        ]
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__, code=getattr(failure, "code", None)):
+                call, sleep, outcome = self._run([failure, _image_response()])
+                self.assertIs(outcome, failure)
+                self.assertEqual(call.call_count, 1)
+                sleep.assert_not_called()
+
+    def test_generate_logs_and_does_not_wrap_the_capacity_error(self):
+        from llm.models import LLMCallLog
+
+        client = MagicMock()
+        client.models.generate_content.side_effect = [_api_error(429, "RESOURCE_EXHAUSTED")] * 5
+        ctx = RunContext.create()
+        with patch.object(ImageGenerationService, "_client", return_value=client), patch(
+            "llm.service.image_generation_service.time.sleep"
+        ):
+            with self.assertRaises(ImageCapacityError):
+                ImageGenerationService().generate("a leaf", NB3, context=ctx)
+        log = LLMCallLog.objects.get(run_id=ctx.run_id)
+        self.assertEqual(log.status, LLMCallLog.Status.ERROR)
+        self.assertEqual(log.error_type, "ImageCapacityError")
 
 
 def _masked_inputs():
