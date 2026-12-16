@@ -141,6 +141,10 @@ built-in elements you can place on a slide (all 15 `shape` values and all 6 them
    - **Shadows:** shapes are flat by default. For a soft drop shadow on EVERY shape in the deck
      (all-or-nothing, so the deck stays consistent) set `"theme":{"effects":{"shape_shadow":true}}`
      at deck level with `slide_canvas_edit`; it survives a theme switch. Never fake one per shape.
+     To change that one shadow, give an object instead of `true` — any of
+     `{"blur":4,"distance":3,"angle":90,"opacity":0.35,"color":"#000000"}` (those are the
+     defaults; `blur`/`distance` in pt up to 40, `angle` in degrees clockwise from the right so
+     90 = straight down, `color` a theme colour name or hex).
    - **Corner radius:** a `rounded_rect` has a subtle card corner by default (14% of its short
      side, at most 12pt). Set `"radius":20` (pt) on the shape for another corner: `0` is square,
      and any value at or above half the short side (e.g. `999`) makes a pill. To set it once for

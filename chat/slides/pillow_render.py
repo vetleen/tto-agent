@@ -573,21 +573,27 @@ def _fill_shape_mask(md, theme, name, el, ox, oy, w, h, scale):
         md.rectangle([ox, oy, ox + w - 1, oy + h - 1], fill=255)
 
 
-def _draw_shape_shadow(img, theme, name, el, x, y, w, h, scale):
+def _draw_shape_shadow(img, theme, spec, name, el, x, y, w, h, scale):
     """A soft drop shadow (theme ``effects.shape_shadow``): the shape's blurred
-    black silhouette, offset straight down, at the same blur/distance/alpha the
-    .pptx builder writes as ``<a:outerShdw>`` (theme.SHAPE_SHADOW)."""
-    spec = theme_mod.SHAPE_SHADOW
-    blur, dist = spec["blur_pt"] * scale, spec["dist_pt"] * scale
+    silhouette in the shadow colour, offset along the shadow's angle, at the same
+    blur/distance/alpha the .pptx builder writes as ``<a:outerShdw>`` (``spec``
+    from theme.shape_shadow_spec)."""
+    # PowerPoint's blurRad is the full width of the fade, not a Gaussian sigma:
+    # its falloff measured as sigma = blurRad / 3 (PowerPoint render, 2026-12-16).
+    blur, dist = spec["blur_pt"] * scale / 3.0, spec["dist_pt"] * scale
+    ang = math.radians(spec["angle"])  # clockwise from the right; y grows downward
+    dx, dy = dist * math.cos(ang), dist * math.sin(ang)
     pad = int(math.ceil(blur * 3)) + 1
     gw, gh = max(1, int(round(w))), max(1, int(round(h)))
     mask = Image.new("L", (gw + 2 * pad, gh + 2 * pad), 0)
     _fill_shape_mask(ImageDraw.Draw(mask), theme, name, el, pad, pad, gw, gh, scale)
-    mask = mask.filter(ImageFilter.GaussianBlur(blur))
+    if blur > 0:
+        mask = mask.filter(ImageFilter.GaussianBlur(blur))
     alpha = spec["alpha"]
     mask = mask.point(lambda v: int(v * alpha))
-    black = Image.new("RGB", mask.size, (0, 0, 0))
-    img.paste(black, (int(round(x)) - pad, int(round(y + dist)) - pad), mask)
+    hexv = spec["color"]
+    ink = Image.new("RGB", mask.size, tuple(int(hexv[i:i + 2], 16) for i in (0, 2, 4)))
+    img.paste(ink, (int(round(x + dx)) - pad, int(round(y + dy)) - pad), mask)
 
 
 def _draw_shape(draw, theme, el, scale, img=None):
@@ -615,8 +621,9 @@ def _draw_shape(draw, theme, el, scale, img=None):
         return
 
     # Deck-wide drop shadow (theme effects) goes under the shape, first.
-    if img is not None and (theme.get("effects") or {}).get("shape_shadow"):
-        _draw_shape_shadow(img, theme, name, el, x, y, w, h, scale)
+    shadow = theme_mod.shape_shadow_spec(theme) if img is not None else None
+    if shadow:
+        _draw_shape_shadow(img, theme, shadow, name, el, x, y, w, h, scale)
 
     # Linear-gradient fill: paint a masked gradient bitmap, then let the shape
     # dispatch below stroke only its outline (fill=None). Needs the target image.

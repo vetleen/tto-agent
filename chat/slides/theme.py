@@ -114,10 +114,10 @@ WILFRED_BASE_THEME: dict = {
     },
     # Deck-wide rendering effects — a deck choice (set on ``content["theme"]``),
     # NOT part of any named theme, so a theme switch carries it over (see
-    # keep_deck_effects). ``shape_shadow``: every shape gets the same soft drop
-    # shadow (SHAPE_SHADOW) in both the preview and the .pptx; off = flat.
-    # ``corner_radius`` (pt, optional): the deck's default rounded_rect corner
-    # (shape_corner_radius).
+    # keep_deck_effects). ``shape_shadow``: every shape gets the same drop shadow
+    # in both the preview and the .pptx (true = SHAPE_SHADOW, or an object with
+    # its own values — shape_shadow_spec); off = flat. ``corner_radius`` (pt,
+    # optional): the deck's default rounded_rect corner (shape_corner_radius).
     "effects": {"shape_shadow": False},
     # Footer band — stamped by the builder on every non-skip_footer slide (never in
     # slide JSON). A theme's footer is a full-bleed band (FOOTER_BAND_H tall, at the
@@ -138,10 +138,13 @@ WILFRED_BASE_THEME: dict = {
 }
 
 
-# The one drop shadow ``effects.shape_shadow`` turns on: blur radius and downward
-# offset in points, black at this alpha. Both renderers read it, so the preview's
-# blurred silhouette and the .pptx ``<a:outerShdw>`` match.
-SHAPE_SHADOW = {"blur_pt": 4.0, "dist_pt": 3.0, "alpha": 0.35}
+# The drop shadow ``effects.shape_shadow: true`` turns on: blur radius and offset
+# in points, the direction in degrees clockwise from the right (90 = straight
+# down, PowerPoint's convention), black at this alpha. A deck may give its own
+# values (see shape_shadow_spec). Both renderers read the resolved spec, so the
+# preview's blurred silhouette and the .pptx ``<a:outerShdw>`` match.
+SHAPE_SHADOW = {"blur_pt": 4.0, "dist_pt": 3.0, "angle": 90.0, "alpha": 0.35, "color": "000000"}
+SHAPE_SHADOW_MAX_PT = 40.0  # blur and distance ceiling
 
 
 def _effect_number(value, lo: float, hi: float) -> float | None:
@@ -150,6 +153,38 @@ def _effect_number(value, lo: float, hi: float) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         return None
     return float(max(lo, min(hi, value)))
+
+
+def shape_shadow_spec(theme: dict) -> dict | None:
+    """The deck's one shape shadow, or ``None`` when shapes are flat.
+
+    ``effects.shape_shadow`` is ``true`` (the SHAPE_SHADOW defaults) or an object
+    with any of ``blur`` / ``distance`` (pt, 0–40), ``angle`` (degrees clockwise
+    from the right), ``opacity`` (0–1) and ``color`` (a theme colour name or
+    #hex); a missing or unusable key keeps its default. Returns
+    ``{blur_pt, dist_pt, angle, alpha, color}`` with ``color`` as ``RRGGBB``.
+    """
+    raw = (theme.get("effects") or {}).get("shape_shadow")
+    if not raw:
+        return None
+    spec = dict(SHAPE_SHADOW)
+    if not isinstance(raw, dict):
+        return spec
+    for key, src, hi in (("blur_pt", "blur", SHAPE_SHADOW_MAX_PT),
+                         ("dist_pt", "distance", SHAPE_SHADOW_MAX_PT), ("alpha", "opacity", 1.0)):
+        value = _effect_number(raw.get(src), 0.0, hi)
+        if value is not None:
+            spec[key] = value
+    angle = _effect_number(raw.get("angle"), -3600.0, 3600.0)
+    if angle is not None:
+        spec["angle"] = angle % 360.0
+    color = raw.get("color")
+    if isinstance(color, str) and color:
+        hexv = color if color.startswith("#") else (theme.get("colors") or {}).get(color)
+        nh = _norm_hex(hexv) if isinstance(hexv, str) else None
+        if nh:
+            spec["color"] = nh
+    return spec
 
 
 # A rounded_rect's own text rectangle is inset from the box by this fraction of

@@ -620,7 +620,8 @@ def _counter(prefix: str, used: set[str]):
 # 4: position keyed only when the footer stamps a page number
 # 5: default line spacing is 1.2 × font size (PowerPoint's single spacing)
 # 6: rounded_rect text rect inset by the corner radius
-RENDERER_REV = 6
+# 7: shadow blur = blurRad / 3
+RENDERER_REV = 7
 
 
 def _footer_shows_page_number(theme: dict) -> bool:

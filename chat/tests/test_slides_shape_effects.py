@@ -1,5 +1,5 @@
-"""Corner radius of rounded shapes: schema, the shared resolver and both renderers
- (pure — no DB, no LibreOffice)."""
+"""Corner radius and the deck shadow's parameters: schema, the shared resolvers
+and both renderers (pure — no DB, no LibreOffice)."""
 
 from __future__ import annotations
 
@@ -122,6 +122,11 @@ class CornerRadiusPreviewTests(SimpleTestCase):
         rect = {**_shape(), "shape": "rect"}
         self.assertEqual(_png(_deck([rect], {"corner_radius": 30})), _png(_deck([rect])))
 
+    def test_gradient_and_shadow_follow_the_corner(self):
+        grad = _shape(radius=999, gradient={"from": "#000000", "to": "#101010"})
+        img = _img(_deck([grad], {"shape_shadow": {"distance": 0, "blur": 0}}))
+        self.assertEqual(_at(img, 105, 105), _BG)  # neither the gradient nor its shadow fills the corner
+
     def test_text_wraps_inside_the_curve(self):
         def text_left(radius):
             el = _shape(w=400, h=300, radius=radius, text={"valign": "top", "paragraphs": [
@@ -148,3 +153,66 @@ class CornerRadiusPptxTests(SimpleTestCase):
     def test_deck_default_and_shape_override(self):
         deck = _deck([_shape(), _shape(y=300, radius=8)], {"corner_radius": 30})
         self.assertEqual(self._adj(deck), [37500, 10000])
+
+
+class ShadowSpecTests(SimpleTestCase):
+    def test_flat_unless_switched_on(self):
+        self.assertIsNone(theme_mod.shape_shadow_spec(_theme()))
+        self.assertIsNone(theme_mod.shape_shadow_spec(_theme({"shape_shadow": False})))
+        self.assertIsNone(theme_mod.shape_shadow_spec(_theme({"shape_shadow": {}})))
+
+    def test_true_is_the_default_shadow(self):
+        self.assertEqual(
+            theme_mod.shape_shadow_spec(_theme({"shape_shadow": True})),
+            {"blur_pt": 4.0, "dist_pt": 3.0, "angle": 90.0, "alpha": 0.35, "color": "000000"})
+
+    def test_object_overrides_only_what_it_names(self):
+        spec = theme_mod.shape_shadow_spec(_theme({"shape_shadow": {"blur": 10, "color": "#f00"}}))
+        self.assertEqual(spec, {"blur_pt": 10.0, "dist_pt": 3.0, "angle": 90.0, "alpha": 0.35, "color": "FF0000"})
+        spec = theme_mod.shape_shadow_spec(_theme({"shape_shadow": {
+            "distance": 8, "angle": -90, "opacity": 0.5, "color": "accent1"}}))
+        self.assertEqual((spec["dist_pt"], spec["angle"], spec["alpha"]), (8.0, 270.0, 0.5))
+        accent1 = theme_mod.resolve_theme({})["colors"]["accent1"].lstrip("#").upper()
+        self.assertEqual(spec["color"], accent1)
+
+    def test_values_are_clamped_and_bad_ones_keep_the_default(self):
+        spec = theme_mod.shape_shadow_spec(_theme({"shape_shadow": {
+            "blur": 500, "distance": -4, "opacity": 7, "angle": 450}}))
+        self.assertEqual((spec["blur_pt"], spec["dist_pt"], spec["alpha"], spec["angle"]), (40.0, 0.0, 1.0, 90.0))
+        spec = theme_mod.shape_shadow_spec(_theme({"shape_shadow": {
+            "blur": "soft", "distance": True, "opacity": None, "angle": [90], "color": "nope"}}))
+        self.assertEqual(spec, theme_mod.SHAPE_SHADOW)
+
+
+class ShadowRenderTests(SimpleTestCase):
+    _RED = {"blur": 2, "distance": 12, "opacity": 1, "color": "#FF0000"}
+
+    def test_preview_offsets_along_the_angle_in_the_shadow_colour(self):
+        # Shape spans x 100–400, y 100–180 (pt). 6pt outside each edge, mid-side.
+        right, below, left = (406, 140), (250, 186), (94, 140)
+        img = _img(_deck([_shape(radius=0)], {"shape_shadow": {**self._RED, "angle": 0}}))
+        self.assertEqual(_at(img, *right), (255, 0, 0))
+        self.assertEqual(_at(img, *below), _BG)
+        img = _img(_deck([_shape(radius=0)], {"shape_shadow": {**self._RED, "angle": 90}}))
+        self.assertEqual(_at(img, *below), (255, 0, 0))
+        self.assertEqual(_at(img, *right), _BG)
+        img = _img(_deck([_shape(radius=0)], {"shape_shadow": {**self._RED, "angle": 180}}))
+        self.assertEqual(_at(img, *left), (255, 0, 0))
+
+    def test_preview_true_is_unchanged_by_an_equal_object(self):
+        same = {"blur": 4, "distance": 3, "angle": 90, "opacity": 0.35, "color": "#000000"}
+        self.assertEqual(_png(_deck([_shape()], {"shape_shadow": True})),
+                         _png(_deck([_shape()], {"shape_shadow": same})))
+
+    def test_pptx_writes_the_spec(self):
+        xml = _slide_xml(_deck([_shape()], {"shape_shadow": {**self._RED, "angle": 225, "opacity": 0.6}}))
+        self.assertIn('<a:outerShdw blurRad="25400" dist="152400" dir="13500000"', xml)
+        self.assertIn('<a:srgbClr val="FF0000"><a:alpha val="60000"/></a:srgbClr>', xml)
+
+    def test_pptx_true_keeps_the_default_shadow(self):
+        xml = _slide_xml(_deck([_shape()], {"shape_shadow": True}))
+        self.assertIn('<a:outerShdw blurRad="50800" dist="38100" dir="5400000"', xml)
+        self.assertIn('<a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr>', xml)
+
+    def test_pptx_flat_without_the_switch(self):
+        self.assertNotIn("outerShdw", _slide_xml(_deck([_shape()])))

@@ -320,8 +320,9 @@ def _add_shape(slide, el, theme, warnings):
     # Flat by default — an autoshape would otherwise inherit the template's
     # effect style (a shadow the preview never drew). The deck-wide
     # effects.shape_shadow switch draws the SAME soft shadow in both renderers.
-    if (theme.get("effects") or {}).get("shape_shadow"):
-        pokes.set_shape_outer_shadow(shp, **theme_mod.SHAPE_SHADOW)
+    shadow = theme_mod.shape_shadow_spec(theme)
+    if shadow:
+        pokes.set_shape_outer_shadow(shp, **shadow)
     else:
         shp.shadow.inherit = False
 
