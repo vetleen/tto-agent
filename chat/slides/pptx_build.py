@@ -213,7 +213,11 @@ def _apply_gradient(fill, theme: dict, grad: dict, opacity: float | None = None)
 # ---------------------------------------------------------------------------
 # Text
 # ---------------------------------------------------------------------------
-def _render_text_body(text_frame, body: dict, theme: dict, *, default_class: str | None = None) -> None:
+def _render_text_body(text_frame, body: dict, theme: dict, *, default_class: str | None = None,
+                      line_height: bool = False) -> None:
+    """``line_height`` turns on the paragraph / text-class line height (text
+    elements and shape text; network labels keep PowerPoint's own spacing, as
+    in the preview)."""
     text_frame.word_wrap = bool(body.get("wrap", True))
     text_frame.vertical_anchor = ANCHOR_MAP.get(body.get("valign", "top"), MSO_ANCHOR.TOP)
     cls = body.get("class") or default_class
@@ -226,6 +230,10 @@ def _render_text_body(text_frame, body: dict, theme: dict, *, default_class: str
         p.alignment = ALIGN_MAP.get(para.get("align", "left"), PP_ALIGN.LEFT)
         if para.get("space_after") is not None:
             p.space_after = Pt(para["space_after"])
+        # Exact spacing in points (lnSpc/spcPts): the same pitch the preview uses.
+        pitch = theme_mod.paragraph_line_pitch(theme, cls, para) if line_height else None
+        if pitch is not None:
+            p.line_spacing = Pt(pitch)
         level = int(para.get("level", 0) or 0)
         if level:
             p.level = level
@@ -265,7 +273,7 @@ def _add_text(slide, el, theme):
         "valign": el.get("valign", "top"),
         "wrap": el.get("wrap", True),
     }
-    _render_text_body(tb.text_frame, body, theme)
+    _render_text_body(tb.text_frame, body, theme, line_height=True)
     if el.get("rotation"):
         tb.rotation = el["rotation"]
 
@@ -380,7 +388,7 @@ def _render_shape_text(text_frame, text, theme, default_class, default_color):
         "valign": text.get("valign", "middle"),
         "wrap": text.get("wrap", True),
     }
-    _render_text_body(text_frame, body, theme, default_class=default_class)
+    _render_text_body(text_frame, body, theme, default_class=default_class, line_height=True)
 
 
 def _inject_default_color(paragraphs, default_color):

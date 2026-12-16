@@ -122,6 +122,9 @@ class Paragraph(_Strict):
     bullet: bool = False
     level: int = Field(default=0, ge=0, le=4)
     space_after: float | None = None
+    # Multiple of the font size (CSS meaning); None = the text class's value,
+    # else the renderers' default spacing. Bounds: theme.LINE_HEIGHT_MIN/MAX.
+    line_height: float | None = Field(default=None, ge=0.5, le=3.0)
 
 
 class TextBody(_Strict):

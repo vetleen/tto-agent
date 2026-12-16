@@ -1041,6 +1041,49 @@ def merge_run(base_style: dict, run: dict) -> dict:
     return out
 
 
+LINE_HEIGHT_MIN = 0.5
+LINE_HEIGHT_MAX = 3.0
+
+
+def clean_line_height(value) -> float | None:
+    """A usable line height (a multiple of the font size) or ``None``.
+
+    The deck's ``theme`` dict is not schema-validated, so a class value can be
+    anything; a value that is not a number in range counts as "not set".
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not (LINE_HEIGHT_MIN <= value <= LINE_HEIGHT_MAX):
+        return None
+    return float(value)
+
+
+def resolve_line_height(theme: dict, cls: str | None, para: dict) -> float | None:
+    """The line height that applies to ``para``: its own ``line_height``, else
+    its text class's (``text_styles.<class>.line_height``), else ``None`` — the
+    renderer's own default spacing."""
+    own = clean_line_height((para or {}).get("line_height"))
+    if own is not None:
+        return own
+    return clean_line_height(base_text_style(theme, cls).get("line_height"))
+
+
+def paragraph_line_pitch(theme: dict, cls: str | None, para: dict) -> float | None:
+    """Distance between baselines for ``para`` in points, or ``None`` when no
+    line height is set.
+
+    Line height × the paragraph's largest run size, one value for every line:
+    PowerPoint's exact spacing is per paragraph, and the preview and the
+    ``.pptx`` both take their pitch from here so they cannot drift apart.
+    """
+    line_height = resolve_line_height(theme, cls, para)
+    if line_height is None:
+        return None
+    base = base_text_style(theme, cls)
+    sizes = [merge_run(base, run).get("size") or 14 for run in (para or {}).get("runs") or []]
+    return line_height * float(max(sizes) if sizes else (base.get("size") or 14))
+
+
 def _norm_hex(raw: str) -> str | None:
     """Normalise a hex colour to 6 upper-case digits, expanding 3-digit shorthand.
     Returns None for anything that isn't valid hex — so a bad literal degrades to

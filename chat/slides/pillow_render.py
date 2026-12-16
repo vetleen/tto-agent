@@ -35,6 +35,9 @@ _FONTS_DIR = Path(__file__).resolve().parents[2] / "core" / "assets" / "fonts"
 
 _FALLBACK_FAMILY = "Carlito"
 _DEFAULT_LINE_SPACING = 1.16   # PowerPoint single-spacing ≈ 1.15–1.2×
+# With exact spacing (a line height set) PowerPoint puts the baseline 0.75 of
+# the pitch below the top of each line (measured in PowerPoint, 2026-12-16).
+_EXACT_BASELINE = 0.75
 _PARA_GAP_DEFAULT = 0.0        # extra gap between paragraphs (pt) unless space_after set
 
 
@@ -334,12 +337,16 @@ def _bullet_font(theme, style, scale, char):
     return _run_font(theme, style, scale)
 
 
-def _draw_text_frame(draw, theme, frame, box, scale, insets=None):
+def _draw_text_frame(draw, theme, frame, box, scale, insets=None, line_height=False):
     """Render a text frame (paragraphs) inside ``box`` (x, y, w, h in px).
 
     The box is the full element/shape/cell rect; the standard PowerPoint text
     insets are applied here so callers pass unpadded rects. ``insets`` overrides
     them as ``(lr_pt, tb_pt)`` (panel shapes pass roomier ones).
+
+    ``line_height`` turns on the paragraph / text-class line height. Only text
+    elements and shape text pass it: table cells and network labels sit in
+    boxes sized for the default spacing, and the .pptx gives them none either.
     """
     bx, by, bw, bh = box
     ins_lr = (insets[0] if insets else _INSET_LR) * scale
@@ -354,7 +361,8 @@ def _draw_text_frame(draw, theme, frame, box, scale, insets=None):
     laid = []  # list of dicts: {lines, align, indent, bullet, para_gap, line_h}
     total_h = 0.0
     for para in paragraphs:
-        base_style = theme_mod.base_text_style(theme, para.get("class") or default_cls)
+        para_cls = para.get("class") or default_cls
+        base_style = theme_mod.base_text_style(theme, para_cls)
         words, breaks = _para_words(theme, para, base_style, scale)
         level = int(para.get("level", 0) or 0)
         is_bullet = bool(para.get("bullet"))
@@ -375,20 +383,33 @@ def _draw_text_frame(draw, theme, frame, box, scale, insets=None):
         lines = _wrap(words, breaks, avail) if words else [[]]
         # line height from the tallest run on each line (fallback to base size)
         base_px = (base_style.get("size") or 14) * scale
-        para_line_h = []
+        # A set line height fixes the pitch for the whole paragraph (what the
+        # .pptx writes as exact spacing); the baseline sits where PowerPoint
+        # puts it within each line.
+        pitch = theme_mod.paragraph_line_pitch(theme, para_cls, para) if line_height else None
+        para_line_h, para_line_dy = [], []
         for line in lines:
+            dy = 0.0
             if line:
                 asc = max(w.ascent for w in line)
                 desc = max(w.descent for w in line)
-                lh = (asc + desc) * _DEFAULT_LINE_SPACING
+                if pitch is not None:
+                    lh = pitch * scale
+                    dy = lh * _EXACT_BASELINE - asc
+                else:
+                    lh = (asc + desc) * _DEFAULT_LINE_SPACING
+            elif pitch is not None:
+                lh = pitch * scale
             else:
                 lh = base_px * _DEFAULT_LINE_SPACING
             para_line_h.append(lh)
+            para_line_dy.append(dy)
         para_h = sum(para_line_h)
         space_after = para.get("space_after")
         gap = (space_after if space_after is not None else _PARA_GAP_DEFAULT) * scale
         laid.append({
-            "lines": lines, "line_h": para_line_h, "align": para.get("align", "left"),
+            "lines": lines, "line_h": para_line_h, "line_dy": para_line_dy,
+            "align": para.get("align", "left"),
             "indent": indent, "bullet": bullet_glyph, "gap": gap,
         })
         total_h += para_h + gap
@@ -405,6 +426,7 @@ def _draw_text_frame(draw, theme, frame, box, scale, insets=None):
     for p in laid:
         for li, line in enumerate(p["lines"]):
             lh = p["line_h"][li]
+            text_y = cursor_y + p["line_dy"][li]
             line_w = _line_width(line)
             x0 = bx + p["indent"]
             justify_extra = 0.0
@@ -418,17 +440,17 @@ def _draw_text_frame(draw, theme, frame, box, scale, insets=None):
             # Bullet glyph on the first line of the paragraph, at its level edge.
             if li == 0 and p["bullet"]:
                 bchar, bfont, bcolor, blevel_x = p["bullet"]
-                draw.text((bx + blevel_x, cursor_y), bchar, font=bfont, fill=bcolor)
+                draw.text((bx + blevel_x, text_y), bchar, font=bfont, fill=bcolor)
             x = x0
             for wi, word in enumerate(line):
                 if wi > 0:
                     x += word.space_w + justify_extra
                 sx = x
                 for seg, f in word.segs:
-                    draw.text((sx, cursor_y), seg, font=f, fill=word.color)
+                    draw.text((sx, text_y), seg, font=f, fill=word.color)
                     sx += f.getlength(seg)
                 if word.underline:
-                    uy = cursor_y + word.ascent + max(1, int(scale))
+                    uy = text_y + word.ascent + max(1, int(scale))
                     draw.line([(x, uy), (x + word.w, uy)], fill=word.color, width=max(1, int(scale)))
                 x += word.w
             cursor_y += lh
@@ -637,7 +659,7 @@ def _draw_shape(draw, theme, el, scale, img=None):
         # diamond's inscribed box…) exactly as PowerPoint does, then apply the
         # same frame insets the .pptx builder writes.
         _draw_text_frame(draw, theme, frame, shape_text_rect(name, x, y, w, h), scale,
-                         insets=panel_text_insets(name, el["w"], el["h"]))
+                         insets=panel_text_insets(name, el["w"], el["h"]), line_height=True)
 
 
 def _harvey_fraction(value):
@@ -2065,7 +2087,7 @@ def _draw_element(draw, img, theme, el, scale, resolver, bg=None):
         frame = {"class": el.get("class"), "paragraphs": el.get("paragraphs"),
                  "valign": el.get("valign", "top")}
         box = (el["x"] * scale, el["y"] * scale, el["w"] * scale, el["h"] * scale)
-        _draw_text_frame(draw, theme, frame, box, scale)
+        _draw_text_frame(draw, theme, frame, box, scale, line_height=True)
     elif etype == "shape":
         op = _opacity(el.get("opacity"))
         if op is not None and op < 1:  # translucent panel: draw on a layer, fade, composite
