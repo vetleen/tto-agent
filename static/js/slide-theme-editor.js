@@ -1,6 +1,7 @@
 /* Shared slide-theme editor modal (org settings + in-deck picker).
  *
- * A theme is: {id?, label, colors{13}, fonts{4}, typography{3 sizes + bullet_char},
+ * A theme is: {id?, label, colors{13}, fonts{4}, typography{3 sizes + bullet_char
+ * + optional headline/subhead/body _line_height},
  * tables{4}, footer{bg_color, text, sections[3]{colspan,align,content}}, logo_ext}.
  * The modal is a two-pane "studio": a section rail on the left, one section's
  * controls in the middle, and a live preview pinned on the right. It builds its
@@ -34,6 +35,8 @@
   var FONT_FIELDS = [["headline", "Headline"], ["subhead", "Subheads"], ["body", "Body"], ["data", "Data / tables"]];
   var FONT_FAMILIES = ["Caladea", "Tinos", "Gelasio", "EBGaramond", "Carlito", "Arimo", "Cousine"];
   var SIZE_FIELDS = [["headline_size", "Headline", 18, 60], ["subhead_size", "Subhead", 10, 40], ["body_size", "Body", 8, 28]];
+  // Optional: a multiple of the font size; blank = the default spacing (key left out).
+  var LINE_HEIGHT_FIELDS = [["headline_line_height", "Headline"], ["subhead_line_height", "Subhead"], ["body_line_height", "Body"]];
   var TABLE_FIELDS = [["header_fill", "Header fill"], ["header_color", "Header text"], ["band_fill", "Banded row"], ["grid_color", "Gridlines"]];
   var CONTENTS = [["none", "Empty"], ["logo", "Logo"], ["text", "Disclaimer"], ["page", "Page number"]];
   var ALIGNS = [["left", "Left"], ["center", "Center"], ["right", "Right"]];
@@ -116,6 +119,8 @@
     var headStack = cssFontStack(fonts.headline, "var(--font-serif)");
     var subStack = cssFontStack(fonts.subhead || fonts.body, "var(--font-serif)");
     var title = (t.label || "").trim() || "Theme name";
+    var headLh = t.typography && t.typography.headline_line_height;
+    var titleLh = (typeof headLh === "number" && headLh >= 0.5 && headLh <= 3) ? headLh : 1.15;
     // Empty band on purpose: rendering the real section contents (logo, page,
     // disclaimer) at miniature scale mangles them, so only the color is shown.
     var footerBand = "";
@@ -123,7 +128,7 @@
       footerBand = '<div style="margin-top:auto;margin-left:-' + pad + 'px;margin-right:-' + pad + 'px;height:' + (big ? 24 : 18) + 'px;background:' + band + '"></div>';
     }
     return '<div style="background:' + lt1 + ';padding:' + pad + 'px ' + pad + 'px 0;height:' + h + 'px;display:flex;flex-direction:column">' +
-      '<div style="font-family:' + headStack + ';font-weight:600;font-size:' + titleSize + 'px;line-height:1.15;color:' + dk2 + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</div>' +
+      '<div style="font-family:' + headStack + ';font-weight:600;font-size:' + titleSize + 'px;line-height:' + titleLh + ';color:' + dk2 + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</div>' +
       '<div style="font-family:' + subStack + ';font-size:' + subSize + 'px;color:' + dk1 + ';margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Lorem ipsum dolor sit amet, consectetur adipiscing elit.</div>' +
       '<div style="display:flex;gap:' + (big ? 5 : 4) + 'px;margin-top:' + (big ? 12 : 8) + 'px">' + pills + '</div>' +
       bullet + footerBand + '</div>';
@@ -191,6 +196,10 @@
       return '<label class="flex items-center justify-between gap-2 text-xs text-body"><span>' + esc(f[1]) + '</span>' +
         '<input type="number" data-size="' + f[0] + '" min="' + f[2] + '" max="' + f[3] + '" class="h-8 w-20 rounded-base border border-default bg-neutral-secondary-soft px-2 text-xs text-heading"></label>';
     }).join("");
+    var lineHeightRows = LINE_HEIGHT_FIELDS.map(function (f) {
+      return '<label class="flex items-center justify-between gap-2 text-xs text-body"><span>' + esc(f[1]) + '</span>' +
+        '<input type="number" data-line-height="' + f[0] + '" min="0.5" max="3" step="0.05" placeholder="Default" class="h-8 w-20 rounded-base border border-default bg-neutral-secondary-soft px-2 text-xs text-heading"></label>';
+    }).join("");
     var uploadRow = cfg.isOrgAdmin && cfg.fontsUpload
       ? '<div class="flex flex-wrap items-center gap-3 border-t border-default-subtle pt-3">' +
         '<button type="button" id="ste-font-btn" class="rounded-base border border-default px-3 py-1.5 text-xs font-medium text-heading hover:bg-neutral-tertiary">Upload font&hellip;</button>' +
@@ -204,7 +213,11 @@
       '<div class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">' + sizeRows +
       '<label class="flex items-center justify-between gap-2 text-xs text-body"><span>Bullet</span>' +
       '<input id="ste-bullet" type="text" maxlength="4" class="h-8 w-20 rounded-base border border-default bg-neutral-secondary-soft px-2 text-xs text-heading"></label>' +
-      '</div>' + uploadRow + '</div>';
+      '</div>' +
+      '<div><div class="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-body-subtle">Line height</div>' +
+      '<div class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">' + lineHeightRows + '</div>' +
+      '<p class="mt-1.5 text-[11px] text-body-subtle">A multiple of the font size, 0.5&ndash;3 (e.g. 1.1 for headlines, 1.4 for body). Leave blank for the default spacing.</p></div>' +
+      uploadRow + '</div>';
 
     var tableWells = TABLE_FIELDS.map(function (f) { return swatchWell("data-table", f[0], f[1]); }).join("");
     var pTables = '<div class="ste-panel hidden" data-panel="tables">' +
@@ -391,6 +404,11 @@
     });
     SIZE_FIELDS.forEach(function (f) { var i = body.querySelector('[data-size="' + f[0] + '"]'); if (i) i.value = (t.typography && t.typography[f[0]]) || f[2]; });
     el("ste-bullet").value = (t.typography && t.typography.bullet_char) || "‣";
+    LINE_HEIGHT_FIELDS.forEach(function (f) {
+      var i = body.querySelector('[data-line-height="' + f[0] + '"]');
+      var v = t.typography && t.typography[f[0]];
+      if (i) i.value = (typeof v === "number") ? v : "";
+    });
     TABLE_FIELDS.forEach(function (f) { var i = body.querySelector('[data-table="' + f[0] + '"]'); if (i) i.value = (t.tables && t.tables[f[0]]) || "#000000"; });
     var footer = t.footer || clone(FOREST.footer);
     (footer.sections || []).forEach(function (s, i) {
@@ -419,6 +437,11 @@
     FONT_FIELDS.forEach(function (f) { t.fonts[f[0]] = body.querySelector('[data-font="' + f[0] + '"]').value; });
     SIZE_FIELDS.forEach(function (f) { t.typography[f[0]] = parseInt(body.querySelector('[data-size="' + f[0] + '"]').value, 10) || f[2]; });
     t.typography.bullet_char = el("ste-bullet").value || "‣";
+    // Out-of-range values are sent as typed so the server's message explains them.
+    LINE_HEIGHT_FIELDS.forEach(function (f) {
+      var v = parseFloat(body.querySelector('[data-line-height="' + f[0] + '"]').value);
+      if (!isNaN(v)) t.typography[f[0]] = v;
+    });
     TABLE_FIELDS.forEach(function (f) { t.tables[f[0]] = body.querySelector('[data-table="' + f[0] + '"]').value; });
     [0, 1, 2].forEach(function (i) {
       t.footer.sections.push({
@@ -453,9 +476,10 @@
   }
   function renderSummary(t) {
     var ty = t.typography || {}, fo = t.fonts || {};
+    var lh = function (key) { return typeof ty[key] === "number" ? " / " + ty[key] : ""; };
     el("ste-summary").innerHTML =
-      summaryRow("Headline", (fo.headline || "—") + " · " + (ty.headline_size || "")) +
-      summaryRow("Body", (fo.body || "—") + " · " + (ty.body_size || "")) +
+      summaryRow("Headline", (fo.headline || "—") + " · " + (ty.headline_size || "") + lh("headline_line_height")) +
+      summaryRow("Body", (fo.body || "—") + " · " + (ty.body_size || "") + lh("body_line_height")) +
       summaryRow("Footer", footerSummary(t.footer && t.footer.sections));
   }
 

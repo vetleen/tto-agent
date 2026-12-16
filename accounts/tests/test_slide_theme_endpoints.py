@@ -54,6 +54,26 @@ class SlideThemeEndpointTests(TestCase):
         self.assertEqual(self._post("slide_theme_delete", {"scope": "user", "id": tid}).status_code, 200)
         self.assertNotIn(tid, {t["id"] for t in self._list()["themes"]})
 
+    def test_line_heights_save_list_and_clear(self):
+        typography = {"headline_line_height": 1.05, "body_line_height": "1.4", "subhead_line_height": ""}
+        r = self._post("slide_theme_save", {"scope": "user", "theme": {"label": "Airy", "typography": typography}})
+        self.assertEqual(r.status_code, 200)
+        saved = r.json()["theme"]
+        self.assertEqual(saved["typography"]["headline_line_height"], 1.05)
+        self.assertEqual(saved["typography"]["body_line_height"], 1.4)
+        self.assertNotIn("subhead_line_height", saved["typography"])  # blank = not set
+        listed = {t["id"]: t for t in self._list()["themes"]}[saved["id"]]
+        self.assertEqual(listed["typography"]["headline_line_height"], 1.05)
+
+        # Saving again without the keys clears them.
+        r = self._post("slide_theme_save", {"scope": "user", "theme": {"id": saved["id"], "label": "Airy"}})
+        self.assertNotIn("headline_line_height", r.json()["theme"]["typography"])
+
+        r = self._post("slide_theme_save", {
+            "scope": "user", "theme": {"label": "Bad", "typography": {"body_line_height": 9}}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("between 0.5 and 3", r.json()["error"])
+
     def test_builtin_themes_listed_and_settable_as_default(self):
         by_id = {t["id"]: t for t in self._list()["themes"]}
         for name in ("forest", "slate", "warm", "mono", "ocean"):

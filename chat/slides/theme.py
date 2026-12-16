@@ -289,6 +289,15 @@ SLIDE_STYLE_SIZE_KEYS = {
     "body_size": ("body", 8, 28),
 }
 SLIDE_BULLET_MAX = 4
+# Optional line heights (a multiple of the font size): form key -> text-style
+# key. A key is present in a theme's ``typography`` only when it is set; absent
+# means the renderers' default spacing, so themes saved before these existed
+# are unchanged.
+SLIDE_STYLE_LINE_HEIGHT_KEYS = {
+    "headline_line_height": "headline",
+    "subhead_line_height": "subhead",
+    "body_line_height": "body",
+}
 
 # Table colour levers (each maps straight onto a ``theme["table"]`` key).
 SLIDE_STYLE_TABLE_KEYS = ("header_fill", "header_color", "band_fill", "grid_color")
@@ -423,6 +432,11 @@ def _full_style_from_override(override: dict) -> dict:
     theme = _deep_merge(WILFRED_BASE_THEME, override or {})
     colors = theme["colors"]
     base_fonts = WILFRED_BASE_THEME["fonts"]
+    line_heights = {}
+    for key, style_key in SLIDE_STYLE_LINE_HEIGHT_KEYS.items():
+        value = clean_line_height(theme["text_styles"][style_key].get("line_height"))
+        if value is not None:
+            line_heights[key] = value
     return {
         "colors": {k: _hex_hash(colors.get(k)) for k in SLIDE_STYLE_COLOR_KEYS},
         "fonts": {
@@ -434,6 +448,7 @@ def _full_style_from_override(override: dict) -> dict:
             "subhead_size": int(theme["text_styles"]["subhead"]["size"]),
             "body_size": int(theme["text_styles"]["body"]["size"]),
             "bullet_char": theme["bullet"]["char"],
+            **line_heights,
         },
         "tables": {k: _slot_hex(colors, theme["table"][k]) for k in SLIDE_STYLE_TABLE_KEYS},
     }
@@ -528,6 +543,18 @@ def validate_org_slide_style(data, *, org=None, allow_any_font=False) -> tuple[d
     if not isinstance(bullet, str) or not bullet.strip():
         bullet = defaults["typography"]["bullet_char"]
     clean["typography"]["bullet_char"] = bullet.strip()[:SLIDE_BULLET_MAX]
+    for lh_key in SLIDE_STYLE_LINE_HEIGHT_KEYS:
+        val = typo_in.get(lh_key)
+        if val is None or (isinstance(val, str) and not val.strip()):
+            continue  # blank = not set
+        label = lh_key.replace("_", " ").capitalize()
+        try:
+            fv = round(float(val), 2)
+        except (TypeError, ValueError):
+            return None, f"{label} must be a number."
+        if isinstance(val, bool) or clean_line_height(fv) is None:
+            return None, f"{label} must be between {LINE_HEIGHT_MIN} and {LINE_HEIGHT_MAX:g}."
+        clean["typography"][lh_key] = fv
 
     tables_in = data.get("tables") or {}
     if not isinstance(tables_in, dict):
@@ -544,14 +571,19 @@ def validate_org_slide_style(data, *, org=None, allow_any_font=False) -> tuple[d
 
 def _style_to_override(style: dict) -> dict:
     """Turn a full org-style field set into a sparse deck ``theme`` override."""
+    text_styles = {
+        "headline": {"size": style["typography"]["headline_size"]},
+        "subhead": {"size": style["typography"]["subhead_size"]},
+        "body": {"size": style["typography"]["body_size"]},
+    }
+    for key, style_key in SLIDE_STYLE_LINE_HEIGHT_KEYS.items():
+        value = clean_line_height(style["typography"].get(key))
+        if value is not None:
+            text_styles[style_key]["line_height"] = value
     return {
         "colors": dict(style["colors"]),
         "fonts": dict(style["fonts"]),
-        "text_styles": {
-            "headline": {"size": style["typography"]["headline_size"]},
-            "subhead": {"size": style["typography"]["subhead_size"]},
-            "body": {"size": style["typography"]["body_size"]},
-        },
+        "text_styles": text_styles,
         "bullet": {"char": style["typography"]["bullet_char"]},
         "table": dict(style["tables"]),
     }

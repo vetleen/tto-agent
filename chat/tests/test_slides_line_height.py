@@ -105,6 +105,56 @@ class LineHeightResolverTests(SimpleTestCase):
         self.assertEqual(theme_mod.paragraph_line_pitch(theme, "body", {"line_height": 2}), 2.0 * body_size)
 
 
+class LineHeightThemeTests(SimpleTestCase):
+    """Saved (org/user) themes: optional typography keys, absent when not set."""
+
+    def _validate(self, typography):
+        return theme_mod.validate_slide_theme({"label": "T", "typography": typography})
+
+    def test_unset_keys_are_left_out(self):
+        clean, err = self._validate({})
+        self.assertIsNone(err)
+        self.assertFalse([k for k in clean["typography"] if k.endswith("_line_height")])
+        self.assertFalse([k for k in theme_mod.slide_theme_defaults()["typography"] if "line_height" in k])
+        override = theme_mod.theme_to_deck_override({**clean, "id": "t1"})
+        for cls in ("headline", "subhead", "body"):
+            self.assertNotIn("line_height", override["text_styles"][cls])
+
+    def test_values_are_kept_and_blank_means_unset(self):
+        clean, err = self._validate(
+            {"headline_line_height": 1, "subhead_line_height": "  ", "body_line_height": "1.456"})
+        self.assertIsNone(err)
+        self.assertEqual(clean["typography"]["headline_line_height"], 1.0)
+        self.assertEqual(clean["typography"]["body_line_height"], 1.46)
+        self.assertNotIn("subhead_line_height", clean["typography"])
+
+    def test_bad_values_are_rejected(self):
+        for bad in (0.1, 4, "tall", True, [1.2]):
+            clean, err = self._validate({"body_line_height": bad})
+            self.assertIsNone(clean, bad)
+            self.assertIn("Body line height", err)
+
+    def test_theme_reaches_the_deck_and_round_trips(self):
+        clean, _err = self._validate({"headline_line_height": 1.05, "body_line_height": 1.5})
+        override = theme_mod.theme_to_deck_override({**clean, "id": "t1"})
+        self.assertEqual(override["text_styles"]["headline"]["line_height"], 1.05)
+        self.assertEqual(override["text_styles"]["body"]["line_height"], 1.5)
+        self.assertNotIn("line_height", override["text_styles"]["subhead"])
+        # The renderers' resolver sees it on a deck using the theme...
+        theme = theme_mod.resolve_theme({"theme": override})
+        self.assertEqual(theme_mod.resolve_line_height(theme, "body", {}), 1.5)
+        # ...and expanding the override back into form fields keeps it.
+        fields = theme_mod._full_style_from_override(override)
+        self.assertEqual(fields["typography"]["body_line_height"], 1.5)
+        self.assertNotIn("subhead_line_height", fields["typography"])
+
+    def test_stored_theme_keeps_line_heights_when_read_back(self):
+        clean, _err = self._validate({"body_line_height": 1.5})
+        upgraded = theme_mod._upgrade_legacy_theme({**clean, "id": "t1"})
+        self.assertEqual(upgraded["typography"]["body_line_height"], 1.5)
+        self.assertEqual(upgraded["id"], "t1")
+
+
 class LineHeightPreviewTests(SimpleTestCase):
     def test_pitch_follows_line_height(self):
         tight = _ink_box(_png(_deck([_text(_three_lines(line_height=1.0))])))
