@@ -141,6 +141,12 @@ built-in elements you can place on a slide (all 15 `shape` values and all 6 them
    - **Shadows:** shapes are flat by default. For a soft drop shadow on EVERY shape in the deck
      (all-or-nothing, so the deck stays consistent) set `"theme":{"effects":{"shape_shadow":true}}`
      at deck level with `slide_canvas_edit`; it survives a theme switch. Never fake one per shape.
+   - **Corner radius:** a `rounded_rect` has a subtle card corner by default (14% of its short
+     side, at most 12pt). Set `"radius":20` (pt) on the shape for another corner: `0` is square,
+     and any value at or above half the short side (e.g. `999`) makes a pill. To set it once for
+     every `rounded_rect` in the deck, use `"theme":{"effects":{"corner_radius":20}}` (a shape's
+     own `radius` wins; it survives a theme switch). Text keeps clear of the curve, so a rounder
+     corner leaves a little less room for it. Other shapes ignore `radius`.
    - **`chevron`** — the notch/tip depth is half the shape's SHORT side (48pt at the usual
      h=96). To interlock a chain, start each chevron `notch − 8` before the previous one
      ends: e.g. w=246 at x=48/254/460/666 fills the full content width (see the *Process*

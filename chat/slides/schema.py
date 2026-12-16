@@ -180,6 +180,10 @@ class ShapeElement(_Strict):
     # Fill fraction for shape="harvey" (a Harvey-ball rating): 0..1, quantised to
     # fifths (0/¼/½/¾/1). Ignored by other shapes.
     value: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Corner radius (pt) for shape="rounded_rect"; None = the deck's
+    # effects.corner_radius, else the default card corner. Clamped to a pill
+    # (half the short side) by theme.shape_corner_radius. Ignored by other shapes.
+    radius: float | None = Field(default=None, ge=0.0)
 
 
 class ImageElement(_Strict):
@@ -615,7 +619,8 @@ def _counter(prefix: str, used: set[str]):
 # existing decks go stale and re-render instead of diverging from the export.
 # 4: position keyed only when the footer stamps a page number
 # 5: default line spacing is 1.2 × font size (PowerPoint's single spacing)
-RENDERER_REV = 5
+# 6: rounded_rect text rect inset by the corner radius
+RENDERER_REV = 6
 
 
 def _footer_shows_page_number(theme: dict) -> bool:

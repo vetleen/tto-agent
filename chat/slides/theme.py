@@ -116,6 +116,8 @@ WILFRED_BASE_THEME: dict = {
     # NOT part of any named theme, so a theme switch carries it over (see
     # keep_deck_effects). ``shape_shadow``: every shape gets the same soft drop
     # shadow (SHAPE_SHADOW) in both the preview and the .pptx; off = flat.
+    # ``corner_radius`` (pt, optional): the deck's default rounded_rect corner
+    # (shape_corner_radius).
     "effects": {"shape_shadow": False},
     # Footer band — stamped by the builder on every non-skip_footer slide (never in
     # slide JSON). A theme's footer is a full-bleed band (FOOTER_BAND_H tall, at the
@@ -140,6 +142,38 @@ WILFRED_BASE_THEME: dict = {
 # offset in points, black at this alpha. Both renderers read it, so the preview's
 # blurred silhouette and the .pptx ``<a:outerShdw>`` match.
 SHAPE_SHADOW = {"blur_pt": 4.0, "dist_pt": 3.0, "alpha": 0.35}
+
+
+def _effect_number(value, lo: float, hi: float) -> float | None:
+    """A number clamped to ``lo..hi``, or ``None`` for anything that is not one
+    (the deck's ``theme`` dict is not schema-validated)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return None
+    return float(max(lo, min(hi, value)))
+
+
+# A rounded_rect's own text rectangle is inset from the box by this fraction of
+# the corner radius on every side (OOXML roundRect: il = r × 29289/100000, i.e.
+# 1 − cos 45°), so text clears the curve.
+ROUND_RECT_TEXT_INSET = 0.29289
+
+
+def shape_corner_radius(theme: dict, el: dict) -> float:
+    """Corner radius (pt) of a ``rounded_rect``: the shape's own ``radius``, else
+    the deck's ``effects.corner_radius``, else 14% of the short side capped at
+    12pt (a subtle card corner on a big panel rather than a pill curve). Always
+    at most half the short side — a pill, PowerPoint's own maximum. Both
+    renderers take it from here so the download matches the preview.
+    """
+    short = max(0.0, float(min(el.get("w") or 0, el.get("h") or 0)))
+    radius = None
+    for value in (el.get("radius"), (theme.get("effects") or {}).get("corner_radius")):
+        if _effect_number(value, 0.0, short / 2) is not None and value >= 0:
+            radius = _effect_number(value, 0.0, short / 2)
+            break
+    if radius is None:
+        radius = min(0.14 * short, 12.0)
+    return radius
 
 
 def keep_deck_effects(prev_theme: dict | None, override: dict) -> dict:

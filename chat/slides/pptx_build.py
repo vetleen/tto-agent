@@ -309,13 +309,11 @@ def _add_shape(slide, el, theme, warnings):
     x, y, w, h = _pt_box(el)
     shp = slide.shapes.add_shape(mso, x, y, w, h)
     if mso is MSO_SHAPE.ROUNDED_RECTANGLE:
-        # Match the preview's card corner (capped radius) instead of the stock
-        # 16.7% pill curve on big panels.
-        from chat.slides.pillow_render import round_rect_radius_pt
-
+        # The preview's corner (the shape's radius, the deck default, or the
+        # capped card corner) instead of the stock 16.7% curve.
         try:
             mn = min(el.get("w") or 1, el.get("h") or 1)
-            shp.adjustments[0] = round_rect_radius_pt(el["w"], el["h"]) / mn if mn else 0.14
+            shp.adjustments[0] = theme_mod.shape_corner_radius(theme, el) / mn if mn else 0.14
         except Exception:  # noqa: BLE001 — corner tuning is best-effort
             logger.debug("rounded_rect adjustment failed", exc_info=True)
 

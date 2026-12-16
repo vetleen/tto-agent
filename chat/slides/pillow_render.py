@@ -490,14 +490,6 @@ def _gradient_colors(theme, grad):
     return c1, c2
 
 
-def round_rect_radius_pt(w_pt, h_pt) -> float:
-    """Corner radius (pt) for a rounded_rect: 14% of the short side, capped at
-    12pt so a big content panel gets a subtle card corner rather than a pill
-    curve. The .pptx builder applies the same fraction via the shape adjustment
-    so the download matches the preview."""
-    return min(0.14 * min(w_pt, h_pt), 12.0)
-
-
 def panel_text_insets(shape_name: str, w_pt: float, h_pt: float) -> tuple[float, float]:
     """Text insets ``(lr_pt, tb_pt)`` for a shape's text frame. Plain and rounded
     rectangles are the "content panel" shapes — their text gets more breathing
@@ -510,13 +502,18 @@ def panel_text_insets(shape_name: str, w_pt: float, h_pt: float) -> tuple[float,
     return (_INSET_LR, _INSET_TB)
 
 
-def shape_text_rect(shape_name: str, x: float, y: float, w: float, h: float):
+def shape_text_rect(shape_name: str, x: float, y: float, w: float, h: float, radius: float = 0.0):
     """The preset's inner TEXT rectangle ``(x, y, w, h)`` — where PowerPoint lays
     a shape's text out (the OOXML ``<a:rect>`` of each preset at its default
     adjustments): a diamond's is the inscribed half-size box, an arrow's its
     shaft, a chevron's excludes the notches. The preview wraps text inside this
-    rect so it breaks lines exactly where the download does. Any units."""
+    rect so it breaks lines exactly where the download does. Any units;
+    ``radius`` (same units) is a rounded_rect's corner radius, whose text rect
+    pulls in from every side as the corner grows."""
     ss = min(w, h)
+    if shape_name == "rounded_rect":
+        i = max(0.0, radius) * theme_mod.ROUND_RECT_TEXT_INSET
+        return (x + i, y + i, max(1.0, w - 2 * i), max(1.0, h - 2 * i))
     if shape_name in ("oval", "ellipse", "circle"):
         ix, iy = w * 0.14645, h * 0.14645  # (1 − cos 45°) / 2
         return (x + ix, y + iy, w - 2 * ix, h - 2 * iy)
@@ -562,21 +559,21 @@ def shape_text_rect(shape_name: str, x: float, y: float, w: float, h: float):
     return (x, y, w, h)  # rect / rounded_rect / anything else: the full box
 
 
-def _fill_shape_mask(md, name, el, ox, oy, w, h, scale):
+def _fill_shape_mask(md, theme, name, el, ox, oy, w, h, scale):
     """Paint the silhouette of shape ``name`` (box ``w``×``h`` px at ``(ox, oy)``)
     at full alpha onto an "L" mask via ``md``."""
     if name in ("oval", "ellipse", "circle"):
         md.ellipse([ox, oy, ox + w - 1, oy + h - 1], fill=255)
     elif name == "rounded_rect":
         md.rounded_rectangle([ox, oy, ox + w - 1, oy + h - 1],
-                             radius=round_rect_radius_pt(el["w"], el["h"]) * scale, fill=255)
+                             radius=theme_mod.shape_corner_radius(theme, el) * scale, fill=255)
     elif name in _POLY_SHAPES:
         md.polygon(_POLY_SHAPES[name](ox, oy, w, h), fill=255)
     else:
         md.rectangle([ox, oy, ox + w - 1, oy + h - 1], fill=255)
 
 
-def _draw_shape_shadow(img, name, el, x, y, w, h, scale):
+def _draw_shape_shadow(img, theme, name, el, x, y, w, h, scale):
     """A soft drop shadow (theme ``effects.shape_shadow``): the shape's blurred
     black silhouette, offset straight down, at the same blur/distance/alpha the
     .pptx builder writes as ``<a:outerShdw>`` (theme.SHAPE_SHADOW)."""
@@ -585,7 +582,7 @@ def _draw_shape_shadow(img, name, el, x, y, w, h, scale):
     pad = int(math.ceil(blur * 3)) + 1
     gw, gh = max(1, int(round(w))), max(1, int(round(h)))
     mask = Image.new("L", (gw + 2 * pad, gh + 2 * pad), 0)
-    _fill_shape_mask(ImageDraw.Draw(mask), name, el, pad, pad, gw, gh, scale)
+    _fill_shape_mask(ImageDraw.Draw(mask), theme, name, el, pad, pad, gw, gh, scale)
     mask = mask.filter(ImageFilter.GaussianBlur(blur))
     alpha = spec["alpha"]
     mask = mask.point(lambda v: int(v * alpha))
@@ -619,7 +616,7 @@ def _draw_shape(draw, theme, el, scale, img=None):
 
     # Deck-wide drop shadow (theme effects) goes under the shape, first.
     if img is not None and (theme.get("effects") or {}).get("shape_shadow"):
-        _draw_shape_shadow(img, name, el, x, y, w, h, scale)
+        _draw_shape_shadow(img, theme, name, el, x, y, w, h, scale)
 
     # Linear-gradient fill: paint a masked gradient bitmap, then let the shape
     # dispatch below stroke only its outline (fill=None). Needs the target image.
@@ -629,14 +626,14 @@ def _draw_shape(draw, theme, el, scale, img=None):
         gw, gh = max(1, int(round(w))), max(1, int(round(h)))
         gimg = _gradient_rgb(gw, gh, c1, c2, grad.get("angle", 90.0))
         mask = Image.new("L", (gw, gh), 0)
-        _fill_shape_mask(ImageDraw.Draw(mask), name, el, 0, 0, gw, gh, scale)
+        _fill_shape_mask(ImageDraw.Draw(mask), theme, name, el, 0, 0, gw, gh, scale)
         img.paste(gimg, (int(round(x)), int(round(y))), mask)
         fill = None  # gradient already painted; shape dispatch strokes outline only
 
     if name in ("oval", "ellipse", "circle"):
         draw.ellipse([x, y, x2, y2], fill=fill, outline=o, width=ow)
     elif name == "rounded_rect":
-        r = round_rect_radius_pt(el["w"], el["h"]) * scale
+        r = theme_mod.shape_corner_radius(theme, el) * scale
         draw.rounded_rectangle([x, y, x2, y2], radius=r, fill=fill, outline=o, width=ow)
         border_pts = [(x, y), (x2, y), (x2, y2), (x, y2)]  # approx (ignores rounding)
     elif name in _POLY_SHAPES:
@@ -663,7 +660,8 @@ def _draw_shape(draw, theme, el, scale, img=None):
         # Lay the text out in the preset's inner text rect (an arrow's shaft, a
         # diamond's inscribed box…) exactly as PowerPoint does, then apply the
         # same frame insets the .pptx builder writes.
-        _draw_text_frame(draw, theme, frame, shape_text_rect(name, x, y, w, h), scale,
+        corner = theme_mod.shape_corner_radius(theme, el) * scale if name == "rounded_rect" else 0.0
+        _draw_text_frame(draw, theme, frame, shape_text_rect(name, x, y, w, h, corner), scale,
                          insets=panel_text_insets(name, el["w"], el["h"]), line_height=True)
 
 
