@@ -124,6 +124,12 @@ built-in elements you can place on a slide (all 15 `shape` values and all 6 them
    - Bulleted line: set `"bullet":true` on the paragraph (and `"level":1` / `"level":2` for
      sub-bullets — the marker steps ‣ / – / ◦ per level; deeper levels repeat ◦, so stop at 2).
      `"space_after":8` adds spacing between paragraphs.
+   - Line height: `"line_height":1.2` on a paragraph sets the distance between its lines as a
+     multiple of the font size (0.5–3; with mixed sizes, of the largest run). Typical: 1.0–1.1
+     for a large headline, 1.3–1.5 for body text. Leave it out for the default spacing. To set it
+     once for every paragraph of a class, put it on the deck's theme instead:
+     `"theme":{"text_styles":{"body":{"line_height":1.4}}}` (a paragraph's own value wins). It
+     applies to text elements and shape text — not table cells or chart/network labels.
 2. **shape** — `{"type":"shape","x":600,"y":120,"w":300,"h":80,"shape":"rounded_rect","fill":"accent1","text":{"paragraphs":[{"align":"center","runs":[{"t":"38% growth"}]}]}}`
    - `shape` must be one of: `__SHAPE_NAMES__`. These are ALL the shapes there are — each
      renders identically in the preview and the downloaded .pptx; anything else is rejected.
