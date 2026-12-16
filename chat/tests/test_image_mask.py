@@ -444,6 +444,7 @@ class MaskPainterPageTests(TestCase):
         self.user = User.objects.create_user(email="painter@test.com", password="pass")
         self.client.force_login(self.user)
 
+    @override_settings(IMAGE_ALLOWED_MODELS=[], IMAGE_DEFAULT_MODEL="")
     def test_painter_is_loaded_and_off_without_a_mask_model(self):
         response = self.client.get(reverse("chat_home"))
         self.assertContains(response, "js/image-mask-painter.js")
