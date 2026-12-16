@@ -613,7 +613,9 @@ def _counter(prefix: str, used: set[str]):
 # Bump when the RENDERERS change what pixels an unchanged slide produces (bullet
 # glyphs, text insets, corner radii, edge trimming, …) so cached previews of
 # existing decks go stale and re-render instead of diverging from the export.
-RENDERER_REV = 4  # 4: position keyed only when the footer stamps a page number
+# 4: position keyed only when the footer stamps a page number
+# 5: default line spacing is 1.2 × font size (PowerPoint's single spacing)
+RENDERER_REV = 5
 
 
 def _footer_shows_page_number(theme: dict) -> bool:

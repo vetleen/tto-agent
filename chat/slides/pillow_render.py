@@ -34,9 +34,14 @@ logger = logging.getLogger(__name__)
 _FONTS_DIR = Path(__file__).resolve().parents[2] / "core" / "assets" / "fonts"
 
 _FALLBACK_FAMILY = "Carlito"
-_DEFAULT_LINE_SPACING = 1.16   # PowerPoint single-spacing ≈ 1.15–1.2×
-# With exact spacing (a line height set) PowerPoint puts the baseline 0.75 of
-# the pitch below the top of each line (measured in PowerPoint, 2026-12-16).
+# Both measured against PowerPoint renders of our own .pptx (Calibri and Cambria,
+# 12/24/40pt, 2026-12-16):
+# - single spacing (no line height set) is 1.2 × the font SIZE, whatever the
+#   font's own ascent/descent (it used to be 1.16 × ascent+descent here, which
+#   came out 12–19% looser than the download);
+# - with exact spacing (a line height set) the baseline sits 0.75 of the pitch
+#   below the top of each line.
+_DEFAULT_LINE_SPACING = 1.2
 _EXACT_BASELINE = 0.75
 _PARA_GAP_DEFAULT = 0.0        # extra gap between paragraphs (pt) unless space_after set
 
@@ -397,7 +402,7 @@ def _draw_text_frame(draw, theme, frame, box, scale, insets=None, line_height=Fa
                     lh = pitch * scale
                     dy = lh * _EXACT_BASELINE - asc
                 else:
-                    lh = (asc + desc) * _DEFAULT_LINE_SPACING
+                    lh = max(getattr(w.font, "size", base_px) for w in line) * _DEFAULT_LINE_SPACING
             elif pitch is not None:
                 lh = pitch * scale
             else:

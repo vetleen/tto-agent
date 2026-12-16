@@ -165,6 +165,12 @@ class LineHeightPreviewTests(SimpleTestCase):
         # The first line moves by 0.75 of the extra pitch only.
         self.assertAlmostEqual(loose[1] - tight[1], 0.75 * 20 * _SCALE, delta=2)
 
+    def test_default_spacing_is_powerpoint_single(self):
+        # No line height: 1.2 × the font size per line, like the download.
+        unset = _ink_box(_png(_deck([_text(_three_lines())])))
+        one_two = _ink_box(_png(_deck([_text(_three_lines(line_height=1.2))])))
+        self.assertAlmostEqual(unset[3] - unset[1], one_two[3] - one_two[1], delta=1)
+
     def test_class_value_matches_the_same_paragraph_value(self):
         by_class = _png(_deck([_text(_three_lines())], theme={"text_styles": {"body": {"line_height": 2.0}}}))
         by_para = _png(_deck([_text(_three_lines(line_height=2.0))]))
