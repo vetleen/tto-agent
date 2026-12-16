@@ -56,10 +56,10 @@
         <div class="flex flex-wrap gap-1 mt-1"><span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs text-body bg-neutral-tertiary rounded-full"><svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg>Marked area of an image</span></div>
         {% endif %}
         {% if m.attachment_images %}
-        {# Embedded images extracted from this message's docx/pdf attachments #}
+        {# Images the user uploaded with this message (and older message-owned pictures). A click opens the lightbox (chat.html), where "Edit area" lives; the link is the fallback. #}
         <div class="flex flex-wrap gap-2 mt-2">
           {% for img in m.attachment_images %}
-          <a href="{% url 'chat_image_asset' img.id %}" target="_blank" rel="noopener" title="{{ img.description }}">
+          <a href="{% url 'chat_image_asset' img.id %}" target="_blank" rel="noopener" title="{{ img.description }}" class="upload-thumb">
             <img src="{% url 'chat_image_asset' img.id %}" alt="{{ img.description }}" loading="lazy" class="h-20 w-20 object-cover rounded-lg border border-neutral-tertiary" />
           </a>
           {% endfor %}

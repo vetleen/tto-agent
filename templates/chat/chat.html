@@ -1219,6 +1219,18 @@
   let pendingAttachmentIds = [];
   let pendingAttachmentNames = [];
   let pendingAttachmentTypes = [];
+  // Attachment id -> the uploaded image's own asset id (upload/reattach response
+  // `image_asset_id`), for the thumbnail in the sent bubble.
+  var pendingAttachmentAssets = {};
+  function rememberAttachmentAsset(att) {
+    if (att && att.id && att.image_asset_id) pendingAttachmentAssets[att.id] = att.image_asset_id;
+  }
+  // Same markup as _message_list.html: a thumbnail that opens the lightbox.
+  function uploadThumbHtml(assetId, name) {
+    var src = '/chat/asset/' + encodeURIComponent(assetId) + '/';
+    return '<a href="' + src + '" target="_blank" rel="noopener" title="' + escapeHtml(name || '') + '" class="upload-thumb">'
+      + '<img src="' + src + '" alt="' + escapeHtml(name || '') + '" loading="lazy" class="h-20 w-20 object-cover rounded-lg border border-neutral-tertiary" /></a>';
+  }
 
   // -- Mermaid: loaded on demand (3.3 MB) --
   // Only a message or canvas containing a ```mermaid fence ever needs it, and nothing
@@ -1494,6 +1506,16 @@
     document.addEventListener('keydown', function(e) {
       if (e.key === 'Escape' && !imageLightbox.classList.contains('hidden')) closeImageLightbox();
     });
+    // An uploaded image's thumbnail in a user bubble opens the lightbox too
+    // (plain click only: ctrl/middle click still opens the link in a new tab).
+    document.addEventListener('click', function(e) {
+      var link = e.target.closest && e.target.closest('a.upload-thumb');
+      if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      var img = link.querySelector('img');
+      if (!img) return;
+      e.preventDefault();
+      openImageLightbox(img.currentSrc || img.src, img.alt);
+    });
   }
 
   // Marked-area edit: the user painted part of an image in the lightbox
@@ -1643,6 +1665,7 @@
       pendingAttachmentIds.push(att.id);
       pendingAttachmentNames.push(att.filename);
       pendingAttachmentTypes.push(att.content_type);
+      rememberAttachmentAsset(att);
       addAttachmentPill(att.id, att.filename, att.content_type, att.processing_state || 'ready');
       // A re-attached email is re-split: its files ride along under its pill.
       (att.children || []).forEach(addEmailChildAttachment);
@@ -2779,6 +2802,7 @@
       pendingAttachmentIds.push(att.id);
       pendingAttachmentNames.push(att.filename);
       pendingAttachmentTypes.push(att.content_type);
+      rememberAttachmentAsset(att);
       addAttachmentPill(att.id, att.filename, att.content_type, att.processing_state || 'ready');
     });
   })();
@@ -2855,6 +2879,7 @@
           pendingAttachmentIds.push(att.id);
           pendingAttachmentNames.push(att.filename);
           pendingAttachmentTypes.push(att.content_type);
+          rememberAttachmentAsset(att);
           var pill = sameOrder ? uploadingPills[i] : createAttachmentPill(att.filename, att.content_type);
           i++;
           bindAttachmentPill(pill, att.id, att.filename, att.content_type, att.processing_state || 'ready');
@@ -4487,6 +4512,14 @@
     }
     var sendImageEdit = pendingImageEdit;
     if (sendImageEdit) attBadges += '<div class="flex flex-wrap gap-1 mt-1">' + MARKED_AREA_BADGE + '</div>';
+    // Uploaded images show as thumbnails (click: lightbox), as after a reload.
+    var thumbs = '';
+    pendingAttachmentIds.forEach(function(attId, idx) {
+      var assetId = pendingAttachmentAssets[attId];
+      if (assetId) thumbs += uploadThumbHtml(assetId, pendingAttachmentNames[idx]);
+    });
+    if (thumbs) attBadges += '<div class="flex flex-wrap gap-2 mt-2">' + thumbs + '</div>';
+    pendingAttachmentAssets = {};
     userDiv.innerHTML = `<div class="umsg__bubble"><div class="umsg__txt whitespace-pre-wrap">${escapeHtml(text)}</div>${attBadges}${COPY_BTN_HTML}</div>${userAvatarHtml()}`;
     const ph = messagesContainer.querySelector('[data-placeholder="true"]'); if (ph) ph.remove();
     // Switch from empty (centered) layout to normal chat layout

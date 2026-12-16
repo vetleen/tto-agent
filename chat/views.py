@@ -719,6 +719,20 @@ def load_thread_message_page(thread, user, *, before=None, turns=20):
                 "id": str(a["id"]),
                 "description": a["description"],
             })
+        # Uploaded images: each image attachment's own Asset
+        # (chat.assets.store_attachment_upload_image), shown as a thumbnail that
+        # opens the lightbox. Pictures extracted from a pdf/docx upload stay out.
+        upload_qs = Asset.objects.filter(
+            attachment__message_id__in=msg_ids,
+            attachment__content_type__startswith="image/",
+            role=Asset.ROLE_EMBEDDED,
+            kind=Asset.KIND_IMAGE,
+        ).order_by("created_at").values("id", "attachment__message_id", "alt_text")
+        for a in upload_qs:
+            img_map[a["attachment__message_id"]].append({
+                "id": str(a["id"]),
+                "description": a["alt_text"],
+            })
         for m in chat_messages:
             m.attachment_items = att_map.get(m.pk, [])
             m.attachment_images = img_map.get(m.pk, [])
@@ -2217,7 +2231,13 @@ def _unsent_attachments(thread, user) -> list[dict]:
     )
     if last_message_at:
         rows = rows.filter(created_at__gt=last_message_at)
-    return [attachment_json(a) for a in rows.order_by("created_at", "email_ordinal")]
+    from chat.assets import attachment_image_asset_ids
+
+    rows = list(rows.order_by("created_at", "email_ordinal"))
+    image_ids = attachment_image_asset_ids([a.id for a in rows])
+    for a in rows:
+        a.image_asset_id = image_ids.get(a.id)
+    return [attachment_json(a) for a in rows]
 
 
 @login_required

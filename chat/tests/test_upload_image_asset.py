@@ -294,3 +294,64 @@ class ImageToolsTakeUploadsTests(_Base):
         result = self._invoke(ChatUpscaleImageTool, {"image": f"[[image:{asset.id}|]]"})
         self.assertEqual(result["status"], "error")
         self.assertEqual(self.fake.upscales, [])
+
+
+# A thumbnail rendered by the server (the page script builds the same markup by
+# concatenation, so this literal only matches real thumbnails).
+_RENDERED_THUMB = '<img src="/chat/asset/'
+
+
+class UploadThumbnailPageTests(_Base):
+    """A sent message shows its uploaded images as thumbnails that open the
+    lightbox; the composer gets the asset id back for an unsent upload."""
+
+    def _send(self, entry, content="look"):
+        msg = ChatMessage.objects.create(
+            thread=self.thread, role="user", content=content,
+            metadata={"attachment_ids": [entry["id"]]},
+        )
+        ChatAttachment.objects.filter(id=entry["id"]).update(message=msg)
+        return msg
+
+    def _page(self):
+        return self.client.get(reverse("chat_home") + f"?thread={self.thread.id}")
+
+    def test_sent_upload_shows_a_lightbox_thumbnail(self):
+        entry = self._upload()
+        self._send(entry)
+        response = self._page()
+        src = reverse("chat_image_asset", args=[entry["image_asset_id"]])
+        self.assertContains(response, f'<img src="{src}"', count=1)
+        self.assertContains(response, _RENDERED_THUMB, count=1)
+
+    def test_pictures_inside_an_uploaded_document_are_not_shown(self):
+        pdf = ChatAttachment.objects.create(
+            thread=self.thread, uploaded_by=self.user,
+            file=SimpleUploadedFile("a.pdf", b"%PDF"), original_filename="a.pdf",
+            content_type="application/pdf", size_bytes=4,
+        )
+        store_attachment_image(pdf, img_bytes=_png(), content_type="image/png")
+        self._send({"id": str(pdf.id)})
+        self.assertNotContains(self._page(), _RENDERED_THUMB)
+
+    def test_old_upload_without_an_asset_shows_only_its_pill(self):
+        old = ChatAttachment.objects.create(
+            thread=self.thread, uploaded_by=self.user,
+            file=SimpleUploadedFile("old.png", _png()), original_filename="old.png",
+            content_type="image/png", size_bytes=10,
+        )
+        self._send({"id": str(old.id)})
+        response = self._page()
+        self.assertContains(response, "old.png")
+        self.assertNotContains(response, _RENDERED_THUMB)
+
+    def test_unsent_upload_comes_back_with_its_asset_id(self):
+        entry = self._upload()
+        response = self._page()
+        [pending] = response.context["pending_attachments"]
+        self.assertEqual(pending["image_asset_id"], entry["image_asset_id"])
+
+    def test_page_opens_thumbnails_in_the_lightbox(self):
+        response = self.client.get(reverse("chat_home"))
+        self.assertContains(response, "a.upload-thumb")
+        self.assertContains(response, "function uploadThumbHtml")
