@@ -158,6 +158,25 @@ class RenderServiceTests(TestCase):
         self.assertEqual(SlideRender.objects.filter(slide_set=self.deck).count(), 1)
 
     @mock.patch("chat.slides.render_service.notify_render_event")
+    @mock.patch("core.fonts._google_family_map", return_value={})
+    def test_pillow_render_reports_font_fallback(self, m_gmap, m_notify):
+        # A run-level font that can't be resolved: the real Pillow path renders it
+        # with a same-kind stand-in and the run result says so.
+        self.deck.content["slides"][0]["elements"] = [{
+            "type": "text", "id": "t1", "x": 48, "y": 48, "w": 400, "h": 80,
+            "paragraphs": [{"runs": [{"t": "Hello", "font": "Nowhere Serif Display"}]}],
+        }]
+        self.deck.save(update_fields=["content"])
+        run = self._run(SlideRenderRun.Purpose.AGENT_PREVIEW, slide_ids=["s1"])
+        with self.settings(SLIDE_RENDER_BACKEND="pillow"):
+            render_service.execute_render_run(str(run.id))
+        run.refresh_from_db()
+        self.assertEqual(run.status, SlideRenderRun.Status.COMPLETED, run.error)
+        self.assertEqual(len(run.result["warnings"]), 1)
+        self.assertIn("Nowhere Serif Display", run.result["warnings"][0])
+        self.assertIn("Tinos", run.result["warnings"][0])
+
+    @mock.patch("chat.slides.render_service.notify_render_event")
     @mock.patch("chat.slides.render_service._render_slides", side_effect=_fake_render)
     def test_completed_run_is_idempotent(self, m_render, m_notify):
         run = self._run(SlideRenderRun.Purpose.USER_PREVIEW)

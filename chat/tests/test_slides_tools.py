@@ -1003,6 +1003,24 @@ class PreviewToolTests(TestCase):
         self.assertEqual(item["media_type"], "image/png")
         self.assertIn("Rendered slide s1", item["description"])
         self.assertNotIn("reference_tokens", r)
+        self.assertNotIn("render_warnings", r)
+
+    def test_preview_surfaces_render_warnings(self):
+        note = "Tried to use 'Fraunces' but it isn't available; used Tinos instead."
+
+        def delay_with_warning(run_id_str):
+            out = self._fake_delay(run_id_str)
+            run = SlideRenderRun.objects.get(pk=run_id_str)
+            run.result = dict(run.result, warnings=[note])
+            run.save(update_fields=["result"])
+            return out
+
+        tool = PreviewSlidesTool()
+        tool.set_context(self.ctx)
+        with mock.patch("chat.tasks.render_deck_task.delay", side_effect=delay_with_warning):
+            r = json.loads(tool._run(slide_ids=["s1"]))
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["render_warnings"], [note])
 
     def test_preview_keep_as_reference_returns_stable_thread_tokens(self):
         from chat.assets import user_can_access_asset

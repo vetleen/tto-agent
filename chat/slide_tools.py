@@ -1333,6 +1333,10 @@ def _render_and_attach(tool, deck, ids: list[str], *, keep_as_reference: bool = 
     }
     if keep_as_reference:
         result["reference_tokens"] = reference_tokens
+    render_warnings = (run.result or {}).get("warnings") or []
+    if render_warnings:
+        # e.g. "Tried to use 'Fraunces' but it isn't available; used Tinos instead."
+        result["render_warnings"] = list(render_warnings)
     return result
 
 

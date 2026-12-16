@@ -118,7 +118,9 @@ To see every built-in shape and themed box rendered in the default Forest theme,
 `builtin-elements.jpg` resource. It's a visual catalogue of the
 built-in elements you can place on a slide (all 15 `shape` values and all 6 themed `box`es).
 1. **text** — `{"type":"text","x":48,"y":40,"w":864,"h":60,"class":"headline","paragraphs":[{"align":"left","runs":[{"t":"Pipeline overview"}]}]}`
-   - `class` selects a text style: `headline`, `subhead`, `body`, `data`, `quote`, `caption`.
+   - `class` selects a text style: `headline` (slide titles), `subhead` (section labels, lead
+     lines), `body` (running text), `data` (tables, chart labels, figures), `quote`, `caption`
+     (sources, footnotes).
    - `paragraphs` → `runs`. A run: `{"t":"text","b":true,"i":false,"size":18,"color":"accent1","font":"body"}`.
      Set `b`/`i`/`size`/`color`/`font` only to OVERRIDE the class default.
    - Bulleted line: set `"bullet":true` on the paragraph (and `"level":1` / `"level":2` for
@@ -367,9 +369,13 @@ __LAYOUT_CATALOGUE__
 - **Colours & fonts: prefer the theme, but literals are allowed.** Lean on the theme colour
   names (`dk1, lt1, dk2, lt2, accent1..accent6, success, warning, danger`) and text classes so a
   slide re-themes cleanly — but you *may* set a raw `#RRGGBB` colour on any run/shape, or a
-  specific `font`, when you want something outside the palette. The footer and page number are
-  stamped automatically — never add them yourself; set `"skip_footer":true` on title, section,
-  and closing slides to suppress them.
+  specific `font`, when you want something outside the palette. **Fonts:** any Google Fonts
+  family can be used by its exact name, for a theme font role
+  (`"theme":{"fonts":{"headline":"Fraunces"}}`) or on a single run (`"font":"Fraunces"`). A font
+  that can't be found falls back to a similar bundled face, and the preview result says so under
+  `render_warnings`. The footer and page number are
+  stamped automatically — never add them yourself, set `"skip_footer":true` on title, section,
+  and closing slides to suppress them. If you supress them, you *can* make a custom footer. If a skill tells you to use certain colors or fonts differently than this skill, follow that skill. 
 - **Deck-level theme.** A deck has a named theme — palette, fonts, tables, and a footer band. A
   new deck already carries the default theme (the user's default, else the org's, else the
   built-in Forest) — keep it unless the user wants a different look. Five built-in themes exist
@@ -377,7 +383,7 @@ __LAYOUT_CATALOGUE__
   more: `slides_list_themes` lists them all and `slides_set_theme` applies one to the deck. To
   re-palette just this deck without a named theme, edit the deck's top-level `theme.colors`
   object — a sparse override merged onto the theme, e.g. `"theme":{"colors":{"accent1":"#B87333"}}`
-  (colours only; fonts are fixed by the theme). You cannot create or save named themes — the
+  (a deck may override `theme.fonts` the same way). You cannot create or save named themes — the
   user does that from the panel. Prefer theme colour NAMES in slides so a re-theme stays coherent.
   If the current theme carries a logo, place it where it fits (e.g. the cover) with the token
   `[[image:company-logo]]`.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import tempfile
 from io import BytesIO
 from types import SimpleNamespace
+from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.test import TestCase
@@ -323,3 +324,53 @@ class SlideCustomFonts(TestCase):
             # and the render entry accepts the face map without error
             deck = {"version": 1, "size": {"w": 960, "h": 540}, "slides": [{"id": "s1", "elements": []}]}
             self.assertEqual(len(pillow_render.render_deck_pngs(deck, dpi=96, font_faces=faces)), 1)
+
+    def test_deck_font_families_collects_run_and_style_fonts(self):
+        from chat.slides.font_resolve import deck_font_families
+
+        theme = {
+            "fonts": {"headline": "Caladea", "subhead": "Caladea", "body": "Carlito", "data": "Carlito"},
+            "text_styles": {"quote": {"font": "Gelasio"}, "body": {"font": "body"}},
+        }
+        deck = {"slides": [{"id": "s1", "elements": [
+            {"type": "text", "paragraphs": [{"runs": [
+                {"t": "a", "font": "EB Garamond"},
+                {"t": "b", "font": "headline"},  # a role key -> Caladea, no duplicate
+            ]}]},
+            {"type": "table", "rows": [[{"paragraphs": [{"runs": [{"t": "c", "font": "Cousine"}]}]}]]},
+        ]}]}
+        self.assertEqual(
+            deck_font_families(theme, deck),
+            ["Caladea", "Carlito", "Gelasio", "EB Garamond", "Cousine"],
+        )
+        # without a deck: theme roles + literal text-style fonts only
+        self.assertEqual(deck_font_families(theme), ["Caladea", "Carlito", "Gelasio"])
+
+    def test_deck_font_families_is_capped(self):
+        from chat.slides.font_resolve import DECK_MAX_FONT_FAMILIES, deck_font_families
+
+        theme = {"fonts": {"headline": "Caladea", "subhead": "Caladea", "body": "Carlito", "data": "Carlito"}}
+        runs = [{"t": "x", "font": f"Family {i}"} for i in range(30)]
+        deck = {"slides": [{"elements": [{"paragraphs": [{"runs": runs}]}]}]}
+        fams = deck_font_families(theme, deck)
+        self.assertEqual(len(fams), DECK_MAX_FONT_FAMILIES)
+        self.assertEqual(fams[:2], ["Caladea", "Carlito"])  # theme roles always fit
+
+    def test_resolve_faces_includes_run_fonts_and_notes(self):
+        from chat.slides.font_resolve import font_substitution_notes, resolve_deck_font_faces
+
+        theme = {"fonts": {"headline": "Caladea", "subhead": "Caladea", "body": "Carlito", "data": "Carlito"}}
+        deck = {"slides": [{"elements": [{"paragraphs": [{"runs": [
+            {"t": "a", "font": "EB Garamond"},
+            {"t": "b", "font": "Nowhere Mono"},
+        ]}]}]}]}
+        with mock.patch("core.fonts._google_family_map", return_value={}):
+            faces = resolve_deck_font_faces(theme, None, deck=deck)
+        self.assertEqual(faces["EB Garamond"]["fidelity"], "exact")
+        self.assertTrue(faces["EB Garamond"]["faces"])
+        self.assertEqual(faces["Nowhere Mono"]["fidelity"], "fallback")
+        self.assertEqual(faces["Nowhere Mono"]["name"], "Cousine")
+        notes = font_substitution_notes(faces)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Nowhere Mono", notes[0])
+        self.assertIn("Cousine", notes[0])

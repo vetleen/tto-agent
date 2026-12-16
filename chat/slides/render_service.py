@@ -21,16 +21,17 @@ logger = logging.getLogger(__name__)
 
 
 def _deck_font_faces(deck, content):
-    """Resolve the deck's theme fonts (bundled + the org's uploaded families) to faces
-    for the Pillow renderer. The org is reached via ``deck.thread.created_by`` (loaded
-    by the run query's ``select_related``). Never raises — ``None`` on any failure."""
+    """Resolve every font the deck uses (theme roles, text styles and per-run fonts;
+    bundled, uploaded or Google) to faces for the Pillow renderer. The org is reached
+    via ``deck.thread.created_by`` (loaded by the run query's ``select_related``).
+    Never raises — ``None`` on any failure."""
     try:
         from accounts.models import get_user_org
         from chat.slides.font_resolve import resolve_deck_font_faces
         from chat.slides.theme import resolve_theme
 
         org = get_user_org(deck.thread.created_by) if getattr(deck, "thread_id", None) else None
-        return resolve_deck_font_faces(resolve_theme(content), org)
+        return resolve_deck_font_faces(resolve_theme(content), org, deck=content)
     except Exception:  # noqa: BLE001
         logger.warning("slide font face resolution failed", exc_info=True)
         return None
@@ -53,14 +54,18 @@ def _render_slides(deck, content, only_slide_ids, *, need_pdf):
 
     if backend == "pillow":
         from chat.slides import pillow_render
+        from chat.slides.font_resolve import font_substitution_notes
 
+        font_faces = _deck_font_faces(deck, content)
         rendered = pillow_render.render_deck_pngs(
             content, dpi=dpi, only_slide_ids=only_slide_ids,
             image_resolver=make_image_resolver(deck),
-            font_faces=_deck_font_faces(deck, content),
+            font_faces=font_faces,
         )
         pngs = [(png, w, h) for (_sid, png, w, h) in rendered]
-        return (_pngs_to_pdf(pngs, dpi=dpi) if need_pdf else None), pngs, []
+        # A font that resolved to a stand-in is the warning the model needs: the
+        # comp may name a face the build can't use.
+        return (_pngs_to_pdf(pngs, dpi=dpi) if need_pdf else None), pngs, font_substitution_notes(font_faces)
 
     from chat.slides.pptx_build import build_pptx
     from chat.slides.render import render_pptx

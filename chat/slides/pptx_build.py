@@ -1642,7 +1642,7 @@ def prepare_pptx_build(slide_set, *, only_slide_ids=None) -> dict:
 
         thread = getattr(slide_set, "thread", None)
         org = get_user_org(thread.created_by) if thread is not None else None
-        font_bundle = resolve_deck_font_faces(theme, org)
+        font_bundle = resolve_deck_font_faces(theme, org, deck=deck)
     except Exception:  # noqa: BLE001
         logger.warning("pptx font resolution failed", exc_info=True)
     return {

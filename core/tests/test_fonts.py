@@ -193,6 +193,32 @@ class GoogleFetchTests(TestCase):
             res = fonts.resolve_font("Roboto Slab", org=None)
         self.assertEqual(res.fidelity, "fallback")
 
+    def test_listed_serif_whose_download_fails_falls_back_to_serif(self):
+        with mock.patch.object(fonts, "_google_family_map", return_value=self.GMAP), \
+             mock.patch.object(fonts, "_download", return_value=None):
+            res = fonts.resolve_font("Roboto Slab", org=None)
+        self.assertEqual(res.fidelity, "fallback")
+        self.assertEqual(res.css_family, "wf-tinos")
+        self.assertEqual(res.generic, "serif")
+        self.assertIn("Tinos", res.note)
+
+    def test_unlisted_font_falls_back_by_name(self):
+        cases = {
+            "Nowhere Serif Display": "wf-tinos",
+            "Nowhere Slab": "wf-tinos",
+            "Nowhere Mono": "wf-cousine",
+            "Nowhere Code Pro": "wf-cousine",
+            "Nowhere Sans Serif": "wf-carlito",
+            "Nowhere Grotesk": "wf-carlito",
+        }
+        with mock.patch.object(fonts, "_google_family_map", return_value={}):
+            for name, css in cases.items():
+                with self.subTest(name=name):
+                    res = fonts.resolve_font(name, org=None)
+                    self.assertEqual(res.fidelity, "fallback")
+                    self.assertEqual(res.css_family, css)
+                    self.assertIn(name, res.note)
+
 
 class BuildPdfCssTests(TestCase):
     def _css(self, **overrides):

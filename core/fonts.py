@@ -390,6 +390,32 @@ def _google_resolution(requested, normalized):
     )
 
 
+def _fallback_generic(normalized: str) -> str:
+    """The generic kind (``serif`` / ``monospace`` / ``sans-serif``) to fall back to
+    for a font we couldn't resolve, so a missing serif doesn't silently turn sans.
+
+    Google's category wins when the family is listed (e.g. its download failed);
+    otherwise the name decides ("… Mono", "… Code", "… Serif" but not "Sans Serif").
+    """
+    try:
+        entry = _google_family_map().get(normalized)
+    except Exception:  # noqa: BLE001
+        entry = None
+    if entry:
+        category = entry.get("category", "")
+        if category == "serif":
+            return "serif"
+        if category == "monospace":
+            return "monospace"
+        return "sans-serif"
+    words = set(re.split(r"[^a-z0-9]+", normalized))
+    if "mono" in words or "code" in words or "monospace" in words:
+        return "monospace"
+    if ("serif" in words or "slab" in words) and "sans" not in words:
+        return "serif"
+    return "sans-serif"
+
+
 # --- public API -------------------------------------------------------------
 
 def resolve_font(name: str, *, org=None, user=None) -> FontResolution:
@@ -437,7 +463,10 @@ def resolve_font(name: str, *, org=None, user=None) -> FontResolution:
     except Exception:  # noqa: BLE001
         logger.warning("Google-font resolution failed for %r", requested, exc_info=True)
 
-    fallback = _bundled_resolution(requested, FALLBACK_FONT, "fallback")
+    family_key = GENERIC_FALLBACK.get(_fallback_generic(normalized), FALLBACK_FONT)
+    if family_key not in BUNDLED_FONTS:
+        family_key = FALLBACK_FONT
+    fallback = _bundled_resolution(requested, family_key, "fallback")
     fallback.note = (
         f"Tried to use '{requested}' but it isn't available; used "
         f"{fallback.actual} instead."
