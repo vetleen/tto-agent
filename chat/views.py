@@ -1807,6 +1807,7 @@ def thread_branch(request, thread_id):
     from django.core.files.base import ContentFile
     from django.db import transaction
 
+    from chat.branching import scratchpad_at
     from chat.models import (
         ChatMessage,
         ChatThreadDataRoom,
@@ -1840,6 +1841,8 @@ def thread_branch(request, thread_id):
             emoji=source.emoji,
             title=("Branch: " + (source.title or "Untitled"))[:255],
             metadata=metadata,
+            # The assistant's notes as they stood at the branch point.
+            scratchpad=scratchpad_at(source, msgs),
         )
 
         # Current data-room and skill attachments (order preserved by the
