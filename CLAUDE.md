@@ -365,6 +365,30 @@ unique constraint. Rows carry `attached_by` (`user`/`agent`): `chat_skill_attach
 skills the user attached are protected. The user-facing replace preserves survivors' origin.
 The prompt's `# Relevant skills` section renders each attached skill's slug and origin.
 
+## Branching a Chat
+
+`chat/views.py:thread_branch` forks a thread at a message; `chat/branching.py` holds what goes
+along besides messages, files and data-room/skill links:
+
+- **Canvases and decks: copied as they are now** (`copy_workspace`), not as of the branch point.
+  Live rows only, one checkpoint each, what the agent has seen reset, caps not applied. Every chat
+  image their content names is cloned onto the new thread (`chat.assets.clone_asset_to_thread`)
+  and the tokens rewritten: a deck only resolves images of its own thread. Data-room tokens stay.
+  Slide previews are re-rendered after commit (`queue_deck_previews`).
+- **Scratchpad: as it stood at the branch point** (`scratchpad_at`): the source's text cut at the
+  `scratchpad_chars` the last append before the branch point returned; notes replayed from the
+  copied rows when the cap dropped the front later.
+- **Sub-agent runs: shared, not copied.** `readable_runs(thread_id)` = the thread's own runs plus
+  the finished runs its copied result notices name (same user). Only `_resolve_thread_run` (report
+  read, continue) and the status block use it. **Delivery, Stop, the run panel and the parallel
+  policy stay on the thread's own runs.** Deleting the source thread deletes those runs.
+  `metadata["branch_attachment_map"]` maps source attachment ids to the copies, for a continued
+  run's shared files.
+- **Reset:** rolling summary, task list, automatic-model state. Image tokens in the copied
+  *messages* still point at the source thread's assets.
+
+A new thread-owned thing must be added to `copy_workspace` or it is silently left behind.
+
 ## Context Management
 
 `max_context_tokens` (org/user pref, default 200k, floor `MIN_CONTEXT_TOKENS`=50k) is the

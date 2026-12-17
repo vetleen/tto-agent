@@ -1797,6 +1797,11 @@ def thread_branch(request, thread_id):
     fresh storage), and chunk-usage analytics up to the branch point. There is no
     replay — the new thread is a static copy the user can continue.
 
+    Also carried over (chat/branching.py): the canvases and decks as they are
+    now, the scratchpad as it stood at the branch point, and read access to the
+    source's finished sub-agent runs. The rolling summary and the task list
+    start empty.
+
     The branch button is only rendered on user / final-assistant bubbles, so the
     branch point is always one of:
       * assistant message -> copy messages with created_at <= its timestamp.
@@ -1807,7 +1812,13 @@ def thread_branch(request, thread_id):
     from django.core.files.base import ContentFile
     from django.db import transaction
 
-    from chat.branching import ATTACHMENT_MAP_KEY, scratchpad_at
+    from chat.branching import (
+        ATTACHMENT_MAP_KEY,
+        copy_workspace,
+        message_metadata_for_branch,
+        queue_deck_previews,
+        scratchpad_at,
+    )
     from chat.models import (
         ChatMessage,
         ChatThreadDataRoom,
@@ -1867,7 +1878,7 @@ def thread_branch(request, thread_id):
                 role=m.role,
                 content=m.content,
                 tool_call_id=m.tool_call_id,
-                metadata=m.metadata,
+                metadata=message_metadata_for_branch(m.metadata),
                 token_count=m.token_count,
                 is_redacted=m.is_redacted,
                 is_hidden_from_user=m.is_hidden_from_user,
@@ -1955,6 +1966,12 @@ def thread_branch(request, thread_id):
             ThreadChunkUsage(thread=new, chunk_id=u.chunk_id, document_id=u.document_id)
             for u in source.chunk_usages.filter(**usage_filter)
         ])
+
+        # Canvases and decks, as they are now. Slide previews are rendered
+        # afresh once the copy is committed.
+        deck_ids = copy_workspace(source, new, request.user)
+        if deck_ids:
+            transaction.on_commit(lambda: queue_deck_previews(deck_ids))
 
     return JsonResponse({"thread_id": str(new.id)})
 

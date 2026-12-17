@@ -119,15 +119,19 @@ class ThreadBranchTests(TestCase):
             "message_id": str(self.m_a2.id),
         })
 
-    def test_canvas_and_summary_reset(self):
+    def test_summary_and_tasks_reset_canvas_copied(self):
+        from chat.models import ThreadTask
+
         ChatCanvas.objects.create(thread=self.thread, title="Doc")
+        ThreadTask.objects.create(thread=self.thread, title="A task")
         self.thread.summary = "an old summary"
         self.thread.summary_up_to_message_id = self.m_a1.id
         self.thread.save(update_fields=["summary", "summary_up_to_message_id"])
 
         new = self._new_thread(self._branch(self.m_a2.id))
-        self.assertEqual(new.canvases.count(), 0)
-        self.assertIsNone(new.active_canvas_id)
+        # Canvases come along (chat/tests/test_branch_carryover.py).
+        self.assertEqual(new.canvases.count(), 1)
+        self.assertEqual(new.tasks.count(), 0)
         self.assertEqual(new.summary, "")
         self.assertIsNone(new.summary_up_to_message_id)
 

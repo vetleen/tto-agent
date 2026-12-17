@@ -332,6 +332,43 @@ def store_thread_image(
     return asset
 
 
+def clone_asset_to_thread(asset, thread, *, created_by=None):
+    """A thread-owned copy of an image asset with its own blob, or ``None``
+    when the bytes can't be read.
+
+    For a branched chat: its canvases and decks keep their pictures when the
+    source thread is deleted, and a deck only resolves images of its own
+    thread. Two rows never share a blob (deleting a row deletes its file).
+    """
+    from django.core.files.base import ContentFile
+
+    from chat.models import Asset
+
+    source, ct = image_asset_source(asset)
+    if source is None:
+        return None
+    try:
+        with source.open("rb") as fh:
+            data = fh.read()
+    except Exception:
+        return None
+    clone = Asset(
+        thread=thread,
+        content_type=ct,
+        size_bytes=len(data),
+        width=asset.width,
+        height=asset.height,
+        sha256=asset.sha256 or hashlib.sha256(data).hexdigest(),
+        description=asset.description,
+        alt_text=asset.alt_text,
+        source_url=asset.source_url,
+        source_page_url=asset.source_page_url,
+        created_by=created_by,
+    )
+    clone.blob.save(f"{clone.id}.{_ext_for(ct)}", ContentFile(data), save=True)
+    return clone
+
+
 # A masked edit is capped at the provider's 2K tier (2048 x 2048 worth of
 # pixels at any aspect ratio, with a little slack for rounding), and needs a
 # base of at least 512 px a side.

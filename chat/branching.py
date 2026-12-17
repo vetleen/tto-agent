@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from django.conf import settings
 
@@ -150,3 +151,144 @@ def scratchpad_at(source, msgs) -> str:
             text = f"{text}\n\n{note}" if text else note
             text = text[-cap:]
     return text
+
+
+# --- Canvases and decks ------------------------------------------------------
+
+_IMAGE_TOKEN_RE = re.compile(r"(\[\[image:)([0-9a-fA-F-]{36})")
+
+
+def message_metadata_for_branch(metadata):
+    """A copied message's metadata. A "canvas deleted" marker names a canvas
+    of the source thread, so its Undo could do nothing on the branch."""
+    if (
+        isinstance(metadata, dict)
+        and metadata.get("type") == "canvas_deleted"
+        and not metadata.get("restored")
+    ):
+        return {**metadata, "branch_copy": True}
+    return metadata
+
+
+def _clone_images(texts: list[str], thread, user) -> dict[str, str]:
+    """``{source asset id: copy's id}`` for the images *texts* reference.
+
+    Every picture the user owns through a chat (generated, uploaded, imported
+    into a canvas) is copied onto *thread*. Data-room images are left alone:
+    the branch has the same rooms attached. An id the user may not open, or
+    whose bytes can't be read, keeps its token.
+    """
+    from chat.assets import clone_asset_to_thread, user_can_access_asset
+    from chat.models import Asset
+
+    import uuid
+
+    ids = set()
+    for text in texts:
+        for m in _IMAGE_TOKEN_RE.finditer(text or ""):
+            try:
+                ids.add(uuid.UUID(m.group(2)))
+            except ValueError:
+                continue
+    mapping = {}
+    for asset in Asset.objects.filter(
+        pk__in=ids, version__isnull=True, kind=Asset.KIND_IMAGE, role=Asset.ROLE_EMBEDDED,
+    ):
+        if not user_can_access_asset(user, asset):
+            continue
+        clone = clone_asset_to_thread(asset, thread, created_by=user)
+        if clone is None:
+            logger.warning(
+                "Could not copy image asset %s onto branched thread %s", asset.id, thread.id,
+            )
+            continue
+        mapping[str(asset.id)] = str(clone.id)
+    return mapping
+
+
+def _retoken(text: str, mapping: dict[str, str]) -> str:
+    if not mapping or not text:
+        return text
+    return _IMAGE_TOKEN_RE.sub(
+        lambda m: m.group(1) + mapping.get(m.group(2).lower(), m.group(2)), text,
+    )
+
+
+def copy_workspace(source, new, user) -> list:
+    """Copy the source thread's live canvases and decks onto *new*, as they
+    are now (not as of the branch point). Returns the new decks' ids: their
+    slide previews are not copied, so the caller queues a render after commit
+    (``queue_deck_previews``).
+
+    Version history, pending-review state and render caches stay behind: each
+    copy starts from one checkpoint of its current content. What the agent
+    has seen is reset too, since the copied history may show an older text.
+    The per-thread caps don't apply (a copy of a compliant thread).
+    """
+    from chat.models import ChatCanvas, ChatThread, SlideComment, SlideSet
+    from chat.services import create_canvas_checkpoint
+    from chat.slides.service import create_deck_checkpoint
+
+    canvases = list(source.canvases.filter(deleted_at__isnull=True).order_by("created_at", "id"))
+    decks = list(source.slide_sets.filter(deleted_at__isnull=True).order_by("created_at", "id"))
+    deck_texts = [json.dumps(d.content or {}) for d in decks]
+    mapping = _clone_images([c.content for c in canvases] + deck_texts, new, user)
+
+    for canvas in canvases:
+        copy = ChatCanvas.objects.create(
+            thread=new,
+            title=canvas.title,
+            content=_retoken(canvas.content, mapping),
+            source_document_id=canvas.source_document_id,
+            truncated_from_chars=canvas.truncated_from_chars,
+        )
+        checkpoint = create_canvas_checkpoint(copy, "original", "Copied from the original chat")
+        # created_at is auto_now_add; the tabs are ordered by it.
+        ChatCanvas.objects.filter(pk=copy.pk).update(
+            created_at=canvas.created_at, accepted_checkpoint=checkpoint,
+        )
+        if canvas.pk == source.active_canvas_id:
+            ChatThread.objects.filter(pk=new.pk).update(active_canvas=copy)
+            new.active_canvas = copy
+
+    deck_ids = []
+    for deck, text in zip(decks, deck_texts):
+        copy = SlideSet.objects.create(
+            thread=new,
+            title=deck.title,
+            content=json.loads(_retoken(text, mapping)),
+            base_template=deck.base_template,
+            is_active=deck.is_active,
+            last_activated_at=deck.last_activated_at,
+        )
+        create_deck_checkpoint(copy, source="original", description="Copied from the original chat")
+        SlideSet.objects.filter(pk=copy.pk).update(created_at=deck.created_at)
+        # Comments the user has not sent yet; slide ids live in the deck JSON.
+        for comment in deck.comments.filter(status=SlideComment.Status.OPEN).order_by("created_at"):
+            SlideComment.objects.create(
+                slide_set=copy, slide_id=comment.slide_id, author_id=comment.author_id,
+                text=comment.text, status=comment.status,
+            )
+        deck_ids.append(copy.pk)
+    return deck_ids
+
+
+def queue_deck_previews(deck_ids) -> None:
+    """Start a preview render for each deck (best-effort): nothing renders a
+    deck just because it is opened, so a copied deck would sit on "Awaiting
+    render" until its next edit."""
+    from chat.models import SlideRenderRun
+    from chat.tasks import render_deck_task
+
+    for deck_id in deck_ids:
+        run = SlideRenderRun.objects.create(
+            slide_set_id=deck_id, purpose=SlideRenderRun.Purpose.USER_PREVIEW, slide_ids=[],
+        )
+        try:
+            task = render_deck_task.delay(str(run.id))
+            SlideRenderRun.objects.filter(pk=run.id).update(celery_task_id=task.id)
+        except Exception:
+            logger.exception("Could not enqueue deck render for %s", deck_id)
+            SlideRenderRun.objects.filter(pk=run.id).update(
+                status=SlideRenderRun.Status.FAILED, error="Could not enqueue render.",
+            )
