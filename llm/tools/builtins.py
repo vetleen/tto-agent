@@ -1,12 +1,14 @@
-"""Built-in tools — web search and fetch."""
+"""Built-in tools — web search and fetch, math."""
 
 from django.conf import settings
 
+from llm.tools.math_tools import RandomPickTool
 from llm.tools.registry import get_tool_registry
 from llm.tools.web_fetch import WebFetchTool
 
 registry = get_tool_registry()
 registry.register_tool(WebFetchTool())
+registry.register_tool(RandomPickTool())
 
 if getattr(settings, "BRAVE_SEARCH_API_KEY", None):
     from llm.tools.brave_search import BraveSearchTool
