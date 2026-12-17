@@ -1807,7 +1807,7 @@ def thread_branch(request, thread_id):
     from django.core.files.base import ContentFile
     from django.db import transaction
 
-    from chat.branching import scratchpad_at
+    from chat.branching import ATTACHMENT_MAP_KEY, scratchpad_at
     from chat.models import (
         ChatMessage,
         ChatThreadDataRoom,
@@ -1921,6 +1921,17 @@ def thread_branch(request, thread_id):
         for parent_id, copy in att_copies.values():
             if parent_id in att_copies:
                 ChatAttachment.objects.filter(pk=copy.pk).update(parent=att_copies[parent_id][1])
+
+        # Which copy stands for which source file: a sub-agent run inherited
+        # from the source names its shared files by the source's ids
+        # (chat.branching.shared_attachments_on). Carried along branch to branch.
+        att_map = {str(src_id): str(copy.id) for src_id, (_, copy) in att_copies.items()}
+        for origin_id, src_id in ((source.metadata or {}).get(ATTACHMENT_MAP_KEY) or {}).items():
+            if src_id in att_map:
+                att_map[origin_id] = att_map[src_id]
+        if att_map:
+            new.metadata = {**new.metadata, ATTACHMENT_MAP_KEY: att_map}
+            new.save(update_fields=["metadata"])
 
         # Point the copied messages' metadata at the copies (not the source
         # thread's rows), so enrichment and markers resolve on the branch.

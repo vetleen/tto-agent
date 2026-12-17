@@ -430,15 +430,17 @@ MAX_CHAIN_LENGTH = 10
 
 
 def _resolve_thread_run(thread_id, run_id: str):
-    """``(run, None)`` or ``(None, error_message)`` for an id within the thread."""
+    """``(run, None)`` or ``(None, error_message)`` for an id within the thread
+    (on a branch: also the finished runs its copied history reports on)."""
     from django.core.exceptions import ValidationError
 
+    from chat.branching import readable_runs
     from chat.models import SubAgentRun
 
     ref = (run_id or "").strip().strip("[]").lower()
     if not ref:
         return None, "Give the id of the sub-agent run."
-    runs = SubAgentRun.objects.filter(thread_id=thread_id)
+    runs = readable_runs(thread_id)
     try:
         if len(ref) == 36:
             match = list(runs.filter(pk=ref)[:2])
@@ -515,6 +517,14 @@ class ContinueSubagentTool(ContextAwareTool):
         if err:
             return err
 
+        shared_attachments = previous.shared_attachments
+        if str(previous.thread_id) != str(thread_id):
+            # A run inherited from the thread this one was branched from: its
+            # shared files are copies here, under other ids.
+            from chat.branching import shared_attachments_on
+
+            shared_attachments = shared_attachments_on(thread_id, shared_attachments)
+
         return _spawn_run(
             user, thread_id,
             prompt=previous.prompt,
@@ -524,7 +534,7 @@ class ContinueSubagentTool(ContextAwareTool):
             data_room_ids=previous.data_room_ids or [],
             skill_slug=previous.skill_slug,
             shared_canvases=previous.shared_canvases,
-            shared_attachments=previous.shared_attachments,
+            shared_attachments=shared_attachments,
             canvas=previous.canvas,
             canvas_title=previous.canvas_title,
             scratchpad=previous.scratchpad,
