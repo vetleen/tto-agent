@@ -321,6 +321,9 @@ class SlideCustomFonts(TestCase):
             # the FontBook builds a PIL face from the uploaded bytes
             book = pillow_render._FontBook(faces)
             self.assertIsNotNone(book.pil_font("Acme Brand", 24, False, False))
+            # and reads that face's cmap, so its glyphs don't go to a fallback
+            self.assertTrue(book.codepoints("Acme Brand", False, False))
+            self.assertIsNone(book.codepoints("Not In Book", False, False))
             # and the render entry accepts the face map without error
             deck = {"version": 1, "size": {"w": 960, "h": 540}, "slides": [{"id": "s1", "elements": []}]}
             self.assertEqual(len(pillow_render.render_deck_pngs(deck, dpi=96, font_faces=faces)), 1)

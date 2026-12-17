@@ -442,6 +442,37 @@ class PillowRenderTests(SimpleTestCase):
         png, *_ = pillow_render.render_slide_png(deck, 0, dpi=96)
         self.assertGreater(len(_colours(_open(png))), 1)
 
+    def _brand_book(self, data):
+        from core.fonts import FontFace
+
+        return pillow_render._FontBook(
+            {"Brand Sans": {"faces": [FontFace(400, "normal", data, "truetype")]}}
+        )
+
+    def _carlito_bytes(self):
+        return (pillow_render._FONTS_DIR / "Carlito" / "Carlito-Regular.ttf").read_bytes()
+
+    def test_fontbook_face_keeps_nordic_letters(self):
+        # A Google/uploaded font exists only as bytes in the fontbook, never on
+        # disk: its own cmap decides coverage, so ø/æ/å stay on it instead of
+        # going to Arimo — while a symbol it lacks (▲) still falls back.
+        theme = {"fonts": {"body": "Brand Sans"}, "_fontbook": self._brand_book(self._carlito_bytes())}
+        prim = pillow_render._primary_codepoints(theme, {})
+        self.assertIn(ord("ø"), prim)
+        segs = pillow_render._coverage_segments("Lønn søker pågår æ▲", "Brand Sans", prim)
+        self.assertEqual(segs, [("Lønn søker pågår æ", None), ("▲", "Arimo")])
+
+    def test_unknown_family_without_fontbook_uses_drawn_fallback_coverage(self):
+        # _font() draws an unknown family with Carlito, so Carlito's cmap applies.
+        prim = pillow_render._primary_codepoints({"fonts": {"body": "Nowhere Sans"}}, {})
+        self.assertEqual(pillow_render._coverage_segments("søker", "Nowhere Sans", prim), [("søker", None)])
+
+    def test_unreadable_fontbook_face_counts_as_covering_everything(self):
+        book = self._brand_book(b"not a font at all")
+        prim = pillow_render._primary_codepoints({"fonts": {"body": "Brand Sans"}, "_fontbook": book}, {})
+        self.assertIs(prim, pillow_render._ALL_COVERED)
+        self.assertEqual(pillow_render._coverage_segments("ø▲", "Brand Sans", prim), [("ø▲", None)])
+
     def test_every_icon_renders(self):
         """Every Lucide icon, old Lucide name and legacy name renders visible ink."""
         from chat.slides import icons

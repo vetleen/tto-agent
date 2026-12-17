@@ -136,6 +136,29 @@ class _FontBook:
         self._cache[key] = font
         return font
 
+    def codepoints(self, family, bold, italic):
+        """The cmap of the face :meth:`pil_font` draws ``family`` with, or ``None``
+        when the book has no faces for it (the caller then looks on disk). A face
+        whose cmap can't be read counts as covering everything (:data:`_ALL_COVERED`),
+        so its letters stay on the brand font instead of all going to a fallback."""
+        rec = self._faces.get(family)
+        faces = rec.get("faces") if rec else None
+        if not faces:
+            return None
+        face = self._pick(faces, bold, italic)
+        key = ("cmap", id(face))
+        if key in self._cache:
+            return self._cache[key]
+        try:
+            from fontTools.ttLib import TTFont
+
+            cps = frozenset(TTFont(BytesIO(face.data), lazy=True).getBestCmap().keys())
+        except Exception:  # noqa: BLE001
+            logger.debug("Could not read the cmap of a %r face", family, exc_info=True)
+            cps = _ALL_COVERED
+        self._cache[key] = cps
+        return cps
+
 
 def _run_font(theme: dict, style: dict, scale: float) -> ImageFont.FreeTypeFont:
     family = theme_mod.font_family(theme, style.get("font"))
@@ -172,6 +195,31 @@ def _font_codepoints(family: str) -> frozenset:
         return frozenset()
 
 
+class _AllCovered(frozenset):
+    """Coverage of a face whose cmap is unknown: treated as having every glyph."""
+
+    def __contains__(self, item):  # noqa: D105
+        return True
+
+
+_ALL_COVERED = _AllCovered()
+
+
+def _primary_codepoints(theme: dict, style: dict) -> frozenset:
+    """The cmap of the face :func:`_run_font` actually draws ``style`` with: the
+    fontbook face (Google/uploaded bytes), else the bundled family on disk, else
+    :data:`_FALLBACK_FAMILY` (what :func:`_font` loads for an unknown family)."""
+    family = theme_mod.font_family(theme, style.get("font"))
+    book = theme.get("_fontbook")
+    if book is not None:
+        cps = book.codepoints(family, bool(style.get("bold")), bool(style.get("italic")))
+        if cps is not None:
+            return cps
+    if (_FONTS_DIR / family / f"{family}-Regular.ttf").exists():
+        return _font_codepoints(family)
+    return _font_codepoints(_FALLBACK_FAMILY)
+
+
 def _fallback_family(cp: int, prim: frozenset) -> str | None:
     """The first fallback family whose cmap has ``cp``, or None when the primary
     font covers it (ASCII assumed covered) or nothing bundled does."""
@@ -183,10 +231,13 @@ def _fallback_family(cp: int, prim: frozenset) -> str | None:
     return None
 
 
-def _coverage_segments(text: str, family: str):
+def _coverage_segments(text: str, family: str, prim: frozenset | None = None):
     """Split ``text`` into (segment, fallback_family_or_None) runs — a char uses a
-    fallback when it's non-ASCII, the primary font lacks it, and a chain font has it."""
-    prim = _font_codepoints(family)
+    fallback when it's non-ASCII, the primary font lacks it, and a chain font has it.
+    ``prim`` is the drawn face's coverage (:func:`_primary_codepoints`); without it
+    the bundled ``family`` on disk is assumed."""
+    if prim is None:
+        prim = _font_codepoints(family)
     out, cur, cur_fb = [], "", None
     for ch in text:
         fb = _fallback_family(ord(ch), prim)
@@ -211,7 +262,7 @@ def _coverage_segments(text: str, family: str):
 class _Word:
     __slots__ = ("text", "font", "color", "underline", "w", "ascent", "descent", "space_w", "segs")
 
-    def __init__(self, text, font, color, underline, family=None, fb_fonts=None):
+    def __init__(self, text, font, color, underline, family=None, fb_fonts=None, prim=None):
         self.text = text
         self.font = font
         self.color = color
@@ -220,7 +271,7 @@ class _Word:
         # fallback face; plain text stays a single segment on the primary font.
         if fb_fonts and family:
             self.segs, self.w = [], 0.0
-            for seg, fb_fam in _coverage_segments(text, family):
+            for seg, fb_fam in _coverage_segments(text, family, prim):
                 f = fb_fonts.get(fb_fam, font) if fb_fam else font
                 self.segs.append((seg, f))
                 self.w += f.getlength(seg)
@@ -246,8 +297,9 @@ def _para_words(theme, para, base_style, scale):
         underline = bool(style.get("underline"))
         text = run.get("t", "")
         family = theme_mod.font_family(theme, style.get("font"))
-        fb_fonts = None
+        fb_fonts = prim = None
         if any(ord(c) >= 0x80 for c in text):  # only build fallbacks for non-ASCII runs
+            prim = _primary_codepoints(theme, style)
             fb_fonts = {
                 fam: _font(fam, (style.get("size") or 14) * scale,
                            bool(style.get("bold")), bool(style.get("italic")))
@@ -258,7 +310,7 @@ def _para_words(theme, para, base_style, scale):
             for tok in seg.split(" "):
                 if tok == "":
                     continue
-                words.append(_Word(tok, font, color, underline, family, fb_fonts))
+                words.append(_Word(tok, font, color, underline, family, fb_fonts, prim))
             if si < len(segments) - 1 and words:
                 breaks.add(len(words) - 1)  # hard break after the last word so far
     return words, breaks
@@ -328,15 +380,12 @@ def _bullet_font(theme, style, scale, char):
     """The font to draw a bullet glyph with — the paragraph's own face, or the
     first symbol-fallback family that has the glyph (Carlito has no ‣, and no
     metric-compatible family has ornament brackets like ❯)."""
-    family = theme_mod.font_family(theme, style.get("font"))
-
-    def covers(fam):
-        cps = _font_codepoints(fam)
+    def covers(cps):
         return all(ord(c) < 0x80 or ord(c) in cps for c in char)
 
-    if not covers(family):
+    if not covers(_primary_codepoints(theme, style)):
         for fam in _SYMBOL_FALLBACKS:
-            if covers(fam):
+            if covers(_font_codepoints(fam)):
                 return _font(fam, (style.get("size") or 14) * scale,
                              bool(style.get("bold")), bool(style.get("italic")))
     return _run_font(theme, style, scale)
