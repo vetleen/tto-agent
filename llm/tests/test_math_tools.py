@@ -11,7 +11,7 @@ from django.test import SimpleTestCase, TestCase
 from chat.tool_stub import build_tool_result_stub
 from core.preferences import get_preferences
 from llm.tools.display import tool_end_display
-from llm.tools.math_tools import RANDOM_MAX_COUNT, RANDOM_MAX_ITEMS, RandomPickTool
+from llm.tools.math_tools import RANDOM_MAX_COUNT, RANDOM_MAX_ITEMS, CalculateTool, RandomPickTool
 from llm.tools.registry import get_tool_registry
 
 User = get_user_model()
@@ -142,3 +142,60 @@ class RandomPickRegistrationTests(TestCase):
         stub = build_tool_result_stub("random_pick", {"kind": "integer", "minimum": 1, "maximum": 6}, result=result)
         self.assertIn(f"It returned: {result} ", stub)
         self.assertIn("do not call the tool again", stub)
+
+
+def _calc(*steps) -> dict:
+    return json.loads(CalculateTool().invoke({"steps": list(steps)}))
+
+
+class CalculateToolTests(TestCase):
+    def test_ok_envelope(self):
+        out = _calc("net = 1250000 * 0.035", "round(net / 3, 2)")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["results"][0], {"name": "net", "expression": "net = 1250000 * 0.035", "value": "43750"})
+        self.assertEqual(out["results"][1]["value"], "14583.33")
+        self.assertNotIn("notes", out)
+
+    def test_error_envelope_keeps_the_steps_before_it(self):
+        out = _calc("a = 4", "a / 0", "a + 1")
+        self.assertEqual(out["status"], "error")
+        self.assertEqual(out["failed_step"], 2)
+        self.assertEqual(out["message"], "Division by zero.")
+        self.assertEqual([r["value"] for r in out["results"]], ["4"])
+
+    def test_notes_and_today(self):
+        self.assertIn("t=0", _calc("npv(0.1, [-100, 120])")["notes"][0])
+        with patch("llm.tools.math_tools.timezone.localdate", return_value=__import__("datetime").date(2026, 12, 17)):
+            self.assertEqual(_calc("add_months(today(), 30)")["results"][0]["value"], "2029-06-17")
+
+    def test_bad_arguments_are_a_validation_message(self):
+        self.assertIn("NOT run", CalculateTool().invoke({"steps": "1 + 1"}))
+
+    def test_labels(self):
+        def label(payload):
+            return tool_end_display(CalculateTool(), json.dumps(payload))
+
+        self.assertEqual(label({"status": "ok", "results": [{"value": "1"}, {"value": "1234567.5"}]}),
+                         ("Calculated: 1,234,567.5", False))
+        self.assertEqual(label({"status": "ok", "results": [{"value": "-43750"}]}), ("Calculated: -43,750", False))
+        self.assertEqual(label({"status": "ok", "results": [{"value": "2028-09-14"}]}),
+                         ("Calculated: 2028-09-14", False))
+        self.assertEqual(label({"status": "ok", "results": [{"value": ["1", "2"], "count": 2}]}),
+                         ("Calculated", False))
+        self.assertEqual(label({"status": "ok", "results": [{"value": "9" * 30}]}), ("Calculated", False))
+        self.assertEqual(label({"status": "error", "message": "no", "results": []}), ("Calculated", True))
+
+    def test_registered_shared_always_on_and_reproducible(self):
+        tool = get_tool_registry().get_tool("calculate")
+        self.assertIsInstance(tool, CalculateTool)
+        self.assertEqual((tool.audience, tool.section, tool.reproducible), ("shared", "chat", True))
+        user = User.objects.create_user(email="calc@example.com", password="pass")
+        prefs = get_preferences(user)
+        self.assertIn("calculate", prefs.allowed_tools)
+        self.assertIn("calculate", prefs.allowed_subagent_tools)
+
+    def test_the_description_lists_every_function(self):
+        from llm.tools.safe_math import FUNCTIONS
+
+        missing = [name for name in FUNCTIONS if name not in CalculateTool().description]
+        self.assertEqual(missing, [])

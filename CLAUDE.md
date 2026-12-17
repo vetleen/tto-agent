@@ -309,6 +309,31 @@ per-tool branches in the template. If a tool's completion label depends on its r
 on the class; return `None` to fall back to `end_label`. The result is the tool's JSON
 output parsed to a dict (`None` for non-JSON results, which then use `end_label`).
 
+## Math Tools
+
+Two always-on, shared tools in `llm/tools/math_tools.py` (registered in `llm/tools/builtins.py`):
+`random_pick` (integers/decimals in a range, picks from a list, shuffle; `secrets.SystemRandom`)
+and `calculate` (named steps: exact arithmetic, statistics, finance, dates). No code execution.
+
+- **One-off results.** Stubs tell the model to call the tool again, which is wrong for a draw.
+  `ContextAwareTool.reproducible = False` (only `random_pick`) makes
+  `chat.tool_stub.build_tool_result_stub` keep a result of up to 300 chars in the stub and say not
+  to call again; the three stubbing sites pass the body as `result=`. **A new tool whose result
+  cannot be had again by calling it again must set it.**
+- **The engine is a whitelist** (`llm/tools/safe_math.py`, no Django imports): `ast.parse`, then
+  only the node types in `_Evaluator._HANDLERS` and the callables in `FUNCTIONS`. **Never `eval`,
+  `exec`, `compile` or `getattr`; no attribute access.** A new function goes in `FUNCTIONS` (with
+  its usage string) and in the tool description (a test checks every name is listed); one that
+  walks a list must `ev.charge(len(...))`. Limits are module constants (`MAX_OPS`, `MAX_BITS`,
+  `MAX_LIST`, `MAX_DEPTH`, …) and each ends in a `CalcError`, never a hang.
+- **Numbers** are exact (`int`/`Fraction`, literals read from the source text); roots, logs, trig
+  and the finance functions are `float`, as is a fraction that outgrows `MAX_BITS`. A float result
+  carries `approximate: true`.
+- **Conventions**, stated in the tool description and as `notes` on the result: `round` rounds
+  halves away from zero (`round_even` = banker's); `npv` takes the first cash flow at t=0 (not
+  Excel's t=1); `pmt`/`fv`/`pv` use Excel's signs, end of period; `add_months`/`add_years` clamp
+  to the month's last day. Dates are calendar arithmetic only (no weekend/holiday or office rules).
+
 ## Reply-ready Signals
 
 When a turn ends while the user is away (`document.hidden || !document.hasFocus()`), the chat page

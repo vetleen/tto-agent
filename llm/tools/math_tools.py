@@ -1,4 +1,4 @@
-"""Math tools: a random draw the model cannot make itself.
+"""Math tools: a random draw the model cannot make itself, and a calculator.
 
 Always on, for the main assistant and sub-agents. Pure computation: no database,
 no network.
@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 from typing import Literal
 
+from django.utils import timezone
 from pydantic import BaseModel, Field
 
 from llm.tools.interfaces import ContextAwareTool, ReasonBaseModel
+from llm.tools.safe_math import MAX_STEPS, evaluate_steps
 
 logger = logging.getLogger(__name__)
 
@@ -133,11 +136,91 @@ class RandomPickTool(ContextAwareTool):
             values = list(items)
             rng.shuffle(values)
 
-        logger.info("random_pick kind=%s count=%d", kind, len(values))
+        logger.debug("random_pick kind=%s count=%d", kind, len(values))
         return json.dumps(
             {"status": "ok", "kind": kind, "values": values, "note": _DRAW_NOTE},
             ensure_ascii=False,
         )
 
 
-__all__ = ["RandomPickTool"]
+class CalculateInput(ReasonBaseModel):
+    steps: list[str] = Field(
+        description=(
+            f"1-{MAX_STEPS} steps, evaluated in order. Each is an expression or "
+            "'name = expression'; a later step can use an earlier name. "
+            'Example: ["net = 1250000 * 0.035", "share = net / 3", "round(share, 2)"]'
+        ),
+    )
+
+
+_NUMBER_TEXT = re.compile(r"-?\d+(\.\d+)?")
+
+
+def _label_value(value) -> str | None:
+    """A result short enough for the tool label, with thousands separators."""
+    if not isinstance(value, str) or len(value) > 24:
+        return None
+    if _NUMBER_TEXT.fullmatch(value):
+        whole, _, frac = value.partition(".")
+        whole = whole if whole == "-0" else f"{int(whole):,}"
+        return f"{whole}.{frac}" if frac else whole
+    return value
+
+
+class CalculateTool(ContextAwareTool):
+    """Exact arithmetic, statistics, finance and date calculations."""
+
+    name: str = "calculate"
+    section: str = "chat"  # always on
+    timeout_seconds: float | None = 10
+    start_label: str = "Calculating..."
+    end_label: str = "Calculated"
+    description: str = (
+        "Calculate instead of working numbers out in your head. Use it for any "
+        "arithmetic beyond the trivial: money, percentages, shares and dilution, "
+        "royalties, valuations, statistics, and dates and deadlines. Put the whole "
+        "calculation in one call as named steps, then quote the results.\n"
+        "Syntax: Python-style expressions. + - * / // % ** (not ^), comparisons, "
+        "'a if cond else b', lists [1, 2, 3], indexing, and one-line comprehensions "
+        "such as sum(100 * 1.05**t for t in range(10)). Decimals are exact "
+        "(0.1 + 0.2 is 0.3); a result marked approximate went through floating point.\n"
+        "Functions: abs min max sum round round_even floor ceil trunc float sqrt exp "
+        "ln log log10 log2 sin cos tan asin acos atan degrees radians pi e factorial "
+        "comb perm gcd lcm range len sorted | mean median stdev pstdev variance "
+        "pvariance percentile(list, p) | npv(rate, cashflows) irr(cashflows) "
+        "pmt(rate, nper, pv, fv=0) fv(rate, nper, pmt, pv=0) pv(rate, nper, pmt, fv=0) "
+        "cagr(start, end, years) compound(principal, rate, periods) | "
+        'date("YYYY-MM-DD") today() add_days add_months add_years days_between '
+        "months_between year month day weekday; date + days and date - date work.\n"
+        "Conventions: round(x, decimals) rounds halves away from zero. npv takes the "
+        "first cash flow at t=0 (Excel's NPV starts at t=1). pmt, fv and pv follow "
+        "Excel's signs, with payments at the end of each period. add_months and "
+        "add_years clamp to the month's last day (31 Jan + 1 month = 28/29 Feb). "
+        "Dates are plain calendar arithmetic: no weekends, holidays or an office's "
+        "own deadline rules."
+    )
+    args_schema: type[BaseModel] = CalculateInput
+
+    def end_label_for_result(self, result: dict) -> str | None:
+        results = result.get("results") if isinstance(result, dict) else None
+        if result.get("status") != "ok" or not results:
+            return None
+        shown = _label_value(results[-1].get("value"))
+        return f"Calculated: {shown}" if shown else None
+
+    def _run(self, steps: list[str], **kwargs) -> str:
+        outcome = evaluate_steps(steps, today=timezone.localdate())
+        payload: dict = {"status": "ok", "results": outcome["results"]}
+        if outcome["error"]:
+            payload = {
+                "status": "error",
+                "failed_step": outcome["error"]["step"],
+                "message": outcome["error"]["message"],
+                "results": outcome["results"],
+            }
+        if outcome["notes"]:
+            payload["notes"] = outcome["notes"]
+        return json.dumps(payload, ensure_ascii=False)
+
+
+__all__ = ["CalculateTool", "RandomPickTool"]
