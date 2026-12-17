@@ -103,6 +103,11 @@ class ContextAwareTool(BaseTool):
     # random draw). Its stub keeps a short result and tells the model not to
     # call again to recover it (chat.tool_stub.build_tool_result_stub).
     reproducible: bool = True
+    # True for a tool whose successful call ends the main agent's turn: the loop
+    # makes no further model call after that round (chat_ask_user_question — the
+    # user's answer arrives as their next message). One such call runs per
+    # round; later ones get an error result. Ignored for sub-agents.
+    ends_turn: bool = False
     # Results shorter than this are never passed to trim_result_at_edit_point.
     trim_result_min_chars: int = 2000
 

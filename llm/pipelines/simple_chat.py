@@ -191,6 +191,38 @@ def _timed_out_label(result_str: str) -> str | None:
     return f"Timed out after {timeout_s} s" if timeout_s else "Not run — round timed out"
 
 
+def _extra_turn_ender_result(tool_name: str) -> str:
+    """The synthetic result for a second turn-ending call in one round."""
+    return json.dumps({
+        "status": "error",
+        "error": "one_per_turn",
+        "message": (
+            f"This {tool_name} call was NOT run: only one such call runs per turn, "
+            "and an earlier call in this round already ends the turn. Put every "
+            "question into that one call next time."
+        ),
+    })
+
+
+def _is_main(context) -> bool:
+    return (getattr(context, "agent_kind", "main") if context else "main") == "main"
+
+
+def _round_ends_turn(results, tool_by_name, context) -> bool:
+    """True when a main-agent round ran a successful call of an ``ends_turn`` tool
+    (``ContextAwareTool.ends_turn``): the turn ends after this round."""
+    if not _is_main(context):
+        return False
+    for tc, result_str in results:
+        tool = tool_by_name.get(tc.name)
+        if tool is None or getattr(tool, "ends_turn", False) is not True:
+            continue
+        parsed = parse_tool_result(result_str)
+        if parsed is not None and parsed.get("status") == "ok":
+            return True
+    return False
+
+
 def _runs_first(tool, tc) -> bool:
     """``tool.runs_first(args)``, False for an unknown tool or a hook that raises
     (ordering is an optimisation of correctness, never a reason to break a batch)."""
@@ -648,6 +680,22 @@ class SimpleChatPipeline(BasePipeline):
                     out.update(zip(chain, future.result()))
             return [out[i] for i in range(len(calls))]
 
+        # Only the first turn-ending call of a main-agent round runs (one question
+        # per turn); later ones are paired with an error result, unrun.
+        if _is_main(context):
+            enders = [
+                i for i, tc in enumerate(tool_calls)
+                if getattr(tool_by_name.get(tc.name), "ends_turn", False) is True
+            ]
+            if len(enders) > 1:
+                skipped = set(enders[1:])
+                kept = [tc for i, tc in enumerate(tool_calls) if i not in skipped]
+                ran = iter(SimpleChatPipeline._execute_tool_calls(kept, tool_by_name, context))
+                return [
+                    (tc, _extra_turn_ender_result(tc.name)) if i in skipped else next(ran)
+                    for i, tc in enumerate(tool_calls)
+                ]
+
         # Calls that change what the others resolve against (ContextAwareTool.
         # runs_first: create/rename/delete/restore/activate a deck) run one at a
         # time, in the order sent, before the rest of the batch.
@@ -1035,6 +1083,14 @@ class SimpleChatPipeline(BasePipeline):
                 )
             self._record_tool_round_stats(req.context, results)
 
+            if _round_ends_turn(results, tool_by_name, req.context):
+                # The turn waits for the user (chat_ask_user_question): no
+                # further model call. The reply is the round's own text.
+                _set_loop_stop(ctx, "awaiting_user")
+                return _with_aggregate(response.model_copy(update={
+                    "message": Message(role="assistant", content=msg.content or ""),
+                }))
+
             notice = _iteration_notice(
                 i, effective_max,
                 getattr(req.context, "agent_kind", "main") if req.context else "main",
@@ -1167,6 +1223,26 @@ class SimpleChatPipeline(BasePipeline):
                     "reasoning_tokens": agg_reasoning_tokens or None,
                     "cost_usd": agg_cost_usd,
                 },
+                sequence=sequence,
+                run_id=run_id,
+            )
+
+        def _final_message_end(end_data: dict) -> StreamEvent:
+            """The turn's single final message_end: the last round's end data with
+            the usage aggregated over every round, internal fields removed."""
+            end_data["input_tokens"] = agg_input_tokens
+            end_data["output_tokens"] = agg_output_tokens
+            end_data["total_tokens"] = agg_total_tokens
+            end_data["cached_tokens"] = agg_cached_tokens or None
+            end_data["cache_write_tokens"] = agg_cache_write_tokens or None
+            end_data["reasoning_tokens"] = agg_reasoning_tokens or None
+            end_data["cost_usd"] = agg_cost_usd
+            end_data.pop("content", None)
+            _keep_replay_blocks(end_data)
+            end_data.pop("tool_calls", None)
+            return StreamEvent(
+                event_type="message_end",
+                data=end_data,
                 sequence=sequence,
                 run_id=run_id,
             )
@@ -1336,23 +1412,7 @@ class SimpleChatPipeline(BasePipeline):
             if not tool_call_dicts:
                 _set_loop_stop(ctx, "answered")
                 # Final iteration — response already streamed. Emit message_end with aggregates.
-                end_data["input_tokens"] = agg_input_tokens
-                end_data["output_tokens"] = agg_output_tokens
-                end_data["total_tokens"] = agg_total_tokens
-                end_data["cached_tokens"] = agg_cached_tokens or None
-                end_data["cache_write_tokens"] = agg_cache_write_tokens or None
-                end_data["reasoning_tokens"] = agg_reasoning_tokens or None
-                end_data["cost_usd"] = agg_cost_usd
-                # Clean internal fields from end_data
-                end_data.pop("content", None)
-                _keep_replay_blocks(end_data)
-                end_data.pop("tool_calls", None)
-                yield StreamEvent(
-                    event_type="message_end",
-                    data=end_data,
-                    sequence=sequence,
-                    run_id=run_id,
-                )
+                yield _final_message_end(end_data)
                 return
 
             # Reconstruct tool calls and assistant message for history
@@ -1420,6 +1480,14 @@ class SimpleChatPipeline(BasePipeline):
                 new_messages.append(
                     Message(role="tool", content=result_str, tool_call_id=tc.id)
                 )
+
+            if _round_ends_turn(results, tool_by_name, req.context):
+                # The turn waits for the user (chat_ask_user_question): no
+                # further model call. The consumer saves the round's call and
+                # result at this message_end; the answer is the next user message.
+                _set_loop_stop(ctx, "awaiting_user")
+                yield _final_message_end(end_data)
+                return
 
             notice = _iteration_notice(
                 i, max_iterations,
