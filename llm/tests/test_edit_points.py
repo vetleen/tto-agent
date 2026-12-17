@@ -1062,6 +1062,24 @@ class ContextEditHelperTests(SimpleTestCase):
         self.assertTrue(out[2].content.startswith("[Earlier result of canvas_read"))
         self.assertEqual(out[4].content, "SEARCH")
 
+    def test_a_one_off_result_survives_in_its_stub(self):
+        from llm.pipelines.simple_chat import _prune_tool_messages_midturn
+
+        msgs = [Message(role="user", content="q"),
+                _asst("d1", "draw", {"max": 100}), _tool("d1", '{"values": [17]}'),
+                _asst("s1", "web_search", {}), _tool("s1", "SEARCH"),
+                _asst("s2", "web_search", {}), _tool("s2", "NOW")]
+        registry = SimpleNamespace(get_tool={"draw": SimpleNamespace(reproducible=False)}.get)
+        with patch("llm.tools.registry.get_tool_registry", return_value=registry):
+            out, pruned = _prune_tool_messages_midturn(
+                msgs, keep_recent=0, protect_call_ids={"s2"}, tool_lookup=lambda name: None,
+            )
+        self.assertEqual(pruned, 2)
+        self.assertTrue(out[2].content.startswith("[Earlier result of draw(max=100)"))
+        self.assertIn('It returned: {"values": [17]}', out[2].content)
+        self.assertNotIn("SEARCH", out[4].content)
+        self.assertIn("Call the tool again", out[4].content)
+
 
 # ---------------------------------------------------------------------------
 # Provider opt-ins

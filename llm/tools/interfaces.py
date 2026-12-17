@@ -99,6 +99,10 @@ class ContextAwareTool(BaseTool):
     # CONTEXT_MIDTURN_KEEP_TOOL_RESULTS (the current round is still protected).
     # For cheap local re-readers with big results (canvas / report reads).
     stub_despite_recency: bool = False
+    # False for a tool whose result cannot be had again by calling it again (a
+    # random draw). Its stub keeps a short result and tells the model not to
+    # call again to recover it (chat.tool_stub.build_tool_result_stub).
+    reproducible: bool = True
     # Results shorter than this are never passed to trim_result_at_edit_point.
     trim_result_min_chars: int = 2000
 

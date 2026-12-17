@@ -246,6 +246,19 @@ class PlanCheckpointTests(_ThreadMixin, TransactionTestCase):
         # Applied: nothing left to stub, so no plan.
         self.assertIsNone(plan_checkpoint(self.thread, BUDGETS, keep_rounds=2))
 
+    def test_a_one_off_result_survives_in_its_checkpoint_stub(self):
+        from types import SimpleNamespace
+
+        for n in range(4):
+            self._turn(n, tokens=50, tool_tokens=2_000)
+        registry = SimpleNamespace(get_tool={"web_search": SimpleNamespace(reproducible=False)}.get)
+        with patch("llm.tools.registry.get_tool_registry", return_value=registry):
+            plan = plan_checkpoint(self.thread, BUDGETS, keep_rounds=2)
+        stub = plan.stub_rows[0].metadata[CTX_BODY]
+        self.assertTrue(stub.startswith("[Earlier result of web_search(query="))
+        self.assertIn("It returned: RESULT 0 ", stub)
+        self.assertIn("do not call the tool again", stub)
+
     def test_conversation_overflow_summarises_and_keeps_two_rounds(self):
         for n in range(4):
             self._turn(n, tokens=800, tool_tokens=10)  # conversation 6.4k > 3k

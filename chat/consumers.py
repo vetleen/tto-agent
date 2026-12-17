@@ -6518,7 +6518,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 from chat.tool_stub import build_tool_result_stub
 
                 name, args = call_meta.get(m.tool_call_id, ("", None))
-                content = build_tool_result_stub(name, args)
+                content = build_tool_result_stub(name, args, result=content)
             elif m.role == "tool" and m.tool_call_id and between_turn_trim:
                 raw_results.append((m.tool_call_id, content))
             elif m.role == "user" and m.metadata and m.metadata.get("image_edit"):

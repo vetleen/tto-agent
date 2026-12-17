@@ -442,7 +442,9 @@ def _prune_tool_messages_midturn(
     out = list(messages)
     for i in eligible:
         name, args = call_meta.get(getattr(out[i], "tool_call_id", None), ("", None))
-        out[i] = out[i].model_copy(update={"content": build_tool_result_stub(name, args)})
+        out[i] = out[i].model_copy(
+            update={"content": build_tool_result_stub(name, args, result=out[i].content)}
+        )
     return out, len(eligible)
 
 

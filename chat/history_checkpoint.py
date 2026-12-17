@@ -351,7 +351,7 @@ def plan_checkpoint(thread, budgets=None, *, keep_rounds: int,
             if m.role != "tool" or not m.tool_call_id or _is_stub(replayed_body(m)):
                 continue
             name, args = call_meta.get(m.tool_call_id, ("", None))
-            body = build_tool_result_stub(name, args)
+            body = build_tool_result_stub(name, args, result=replayed_body(m))
             trim = trims.get(m.tool_call_id)
             if trim is not None and trim.note:
                 body = with_trim_note(body, trim.note)

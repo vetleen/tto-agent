@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from channels.db import database_sync_to_async
 from django.contrib.auth import get_user_model
@@ -38,6 +39,41 @@ class BuildToolResultStubTests(TestCase):
     def test_truncates_huge_values(self):
         stub = build_tool_result_stub("t", {"blob": "x" * 5000})
         self.assertLess(len(stub), 400)
+
+    def test_result_is_ignored_for_an_ordinary_tool(self):
+        plain = build_tool_result_stub("web_search", {"query": "cats"})
+        self.assertEqual(build_tool_result_stub("web_search", {"query": "cats"}, result="FOUND"), plain)
+        self.assertEqual(
+            plain,
+            "[Earlier result of web_search(query=cats) was cleared to save context. "
+            "Call the tool again if you still need it.]",
+        )
+
+    def test_one_off_tool_keeps_a_short_result(self):
+        with patch("chat.tool_stub._is_reproducible", return_value=False):
+            stub = build_tool_result_stub("random_pick", {"kind": "integer"}, result='{"values": [17]}')
+            again = build_tool_result_stub("random_pick", {"kind": "integer"}, result=stub)
+            long = build_tool_result_stub("random_pick", {"kind": "integer"}, result="9" * 301)
+            missing = build_tool_result_stub("random_pick", {"kind": "integer"})
+        self.assertTrue(stub.startswith("[Earlier result of random_pick(kind=integer)"))
+        self.assertIn('It returned: {"values": [17]} ', stub)
+        self.assertIn("do not call the tool again", stub)
+        self.assertNotIn("Call the tool again", stub)
+        self.assertEqual(again, stub)  # re-stubbing keeps the carried result
+        for other in (long, missing):
+            self.assertNotIn("It returned", other)
+            self.assertIn("do not call the tool again", other)
+
+    def test_reproducible_comes_from_the_registered_tool(self):
+        from chat.tool_stub import _is_reproducible
+
+        registry = SimpleNamespace(get_tool={"draw": SimpleNamespace(reproducible=False),
+                                             "plain": SimpleNamespace()}.get)
+        with patch("llm.tools.registry.get_tool_registry", return_value=registry):
+            self.assertFalse(_is_reproducible("draw"))
+            self.assertTrue(_is_reproducible("plain"))
+            self.assertTrue(_is_reproducible("unknown"))
+            self.assertTrue(_is_reproducible(""))
 
 
 class ToolStubBoundaryTests(TestCase):
