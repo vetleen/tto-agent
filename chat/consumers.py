@@ -1552,8 +1552,19 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 and self.resolved_prefs and self.resolved_prefs.chat_auto_default
             )
 
+            # A question the agent asked that the user has not answered yet: the
+            # page reopens it (chat_ask_user_question).
+            from chat.question_tools import pending_question
+
+            try:
+                question = await database_sync_to_async(pending_question)(thread_id)
+            except Exception:
+                logger.exception("Failed to load the pending question for thread %s", thread_id)
+                question = None
+
             await self.send(text_data=json.dumps({
                 "event_type": "thread.loaded",
+                "pending_question": question,
                 "thread_id": thread_id,
                 "data_rooms": thread_data["data_rooms"],
                 "skills": skills_data,
@@ -3541,8 +3552,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # A loop's own headless turn must not spawn or reschedule loops, or a
         # loop whose prompt mentions automations could fork itself indefinitely.
         # Listing/stopping stay available (read-only / only pause).
+        # Nobody is there to answer a question on a loop's headless turn.
         if is_loop_turn:
-            tools = [t for t in tools if t not in ("chat_loop_create", "chat_loop_edit")]
+            tools = [
+                t for t in tools
+                if t not in ("chat_loop_create", "chat_loop_edit", "chat_ask_user_question")
+            ]
 
         selected_tool_schemas = [
             tool for name in tools
@@ -4011,6 +4026,27 @@ class ChatConsumer(AsyncWebsocketConsumer):
                             )
                             if restored:
                                 await self._sink.send_event(restored)
+                        except (json.JSONDecodeError, AttributeError):
+                            pass
+                    # The agent asked the user: the page opens the question modal
+                    # (the pipeline ends the turn right after this round).
+                    if tool_name == "chat_ask_user_question":
+                        try:
+                            result = json.loads(event.data.get("result", "{}"))
+                            if result.get("status") == "ok":
+                                from chat.question_tools import normalize_questions
+
+                                call_id = event.data.get("tool_call_id", "")
+                                args = next(
+                                    (tc.get("arguments") for tc in pending_tool_calls
+                                     if tc.get("tool_call_id") == call_id),
+                                    None,
+                                ) or {}
+                                await self._sink.send_event({
+                                    "event_type": "question.asked",
+                                    "tool_call_id": call_id,
+                                    "questions": normalize_questions(args),
+                                })
                         except (json.JSONDecodeError, AttributeError):
                             pass
                     # Intercept task tool results and broadcast tasks.updated

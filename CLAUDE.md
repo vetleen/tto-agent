@@ -334,6 +334,22 @@ and `chat_calculate` (named steps: exact arithmetic, statistics, finance, dates)
   Excel's t=1); `pmt`/`fv`/`pv` use Excel's signs, end of period; `add_months`/`add_years` clamp
   to the month's last day. Dates are calendar arithmetic only (no weekend/holiday or office rules).
 
+## Asking the User
+
+`chat_ask_user_question` (`chat/question_tools.py`; always on, `audience = "main"`, withheld on
+loop turns) asks 1–4 multiple-choice questions (2–4 options each, an optional recommended one,
+optional images from the thread's own `[[image:…]]` tokens via `chat.assets.thread_image_asset`).
+It is for questions only the user can answer, never for "shall I continue?". **The call ends the
+turn**: `ContextAwareTool.ends_turn = True`, so after a round with a successful call the tool loop
+(`llm/pipelines/simple_chat.py:_round_ends_turn`) makes no further model call and emits the final
+`message_end` (`loop_stop = "awaiting_user"`); a second such call in one round is not run. The
+consumer sends `question.asked` (`normalize_questions(args)`, the one reading of the arguments);
+the page opens `static/js/question-modal.js` when the turn ends, and the answer goes out through
+`sendMessage` as an **ordinary user message** (`<question>\n→ <labels>`). History stays
+assistant(call) → tool result → the user's answer. `pending_question(thread_id)` (unanswered = no
+visible message after the call) rides on `thread.loaded` so a reload reopens it; any message the
+user sends clears it.
+
 ## Reply-ready Signals
 
 When a turn ends while the user is away (`document.hidden || !document.hasFocus()`), the chat page
@@ -342,7 +358,7 @@ focus/visibility) and plays a chime (`static/audio/reply-chime.wav`) if the user
 `reply_sound_enabled` (default on; Settings → Notifications) allows. The tab title is never changed.
 `static/js/turn-notify.js` holds the mechanism (no timers — background tabs throttle them);
 `notifyTurnEnd(kind, bubble)` in `templates/chat/chat.html` is called from every turn-end branch of
-`handleEvent` (`message_end`, `turn.finished`, `error`, `stream.degenerate`, `budget.exceeded`,
+`handleEvent` (`message_end` — `"attention"` when the turn asked a question, `turn.finished`, `error`, `stream.degenerate`, `budget.exceeded`,
 `guardrail.blocked/suspended`, the streaming timeout) — **a new turn-end path must call it**; Stop,
 slash commands and waiting states must not. It fires once per bubble, and a `"done"` end is held
 back while sub-agents still run (the wake turn notifies at its own end). Only the open thread
