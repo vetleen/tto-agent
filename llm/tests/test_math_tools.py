@@ -128,18 +128,18 @@ class RandomPickDisplayTests(SimpleTestCase):
 
 class RandomPickRegistrationTests(TestCase):
     def test_registered_shared_and_always_on(self):
-        tool = get_tool_registry().get_tool("random_pick")
+        tool = get_tool_registry().get_tool("chat_random_pick")
         self.assertIsInstance(tool, RandomPickTool)
         self.assertEqual(tool.audience, "shared")
         self.assertEqual(tool.section, "chat")
         user = User.objects.create_user(email="math@example.com", password="pass")
         prefs = get_preferences(user)
-        self.assertIn("random_pick", prefs.allowed_tools)
-        self.assertIn("random_pick", prefs.allowed_subagent_tools)
+        self.assertIn("chat_random_pick", prefs.allowed_tools)
+        self.assertIn("chat_random_pick", prefs.allowed_subagent_tools)
 
     def test_its_stub_keeps_the_draw(self):
         result = RandomPickTool().invoke({"kind": "integer", "minimum": 1, "maximum": 6})
-        stub = build_tool_result_stub("random_pick", {"kind": "integer", "minimum": 1, "maximum": 6}, result=result)
+        stub = build_tool_result_stub("chat_random_pick", {"kind": "integer", "minimum": 1, "maximum": 6}, result=result)
         self.assertIn(f"It returned: {result} ", stub)
         self.assertIn("do not call the tool again", stub)
 
@@ -186,13 +186,13 @@ class CalculateToolTests(TestCase):
         self.assertEqual(label({"status": "error", "message": "no", "results": []}), ("Calculated", True))
 
     def test_registered_shared_always_on_and_reproducible(self):
-        tool = get_tool_registry().get_tool("calculate")
+        tool = get_tool_registry().get_tool("chat_calculate")
         self.assertIsInstance(tool, CalculateTool)
         self.assertEqual((tool.audience, tool.section, tool.reproducible), ("shared", "chat", True))
         user = User.objects.create_user(email="calc@example.com", password="pass")
         prefs = get_preferences(user)
-        self.assertIn("calculate", prefs.allowed_tools)
-        self.assertIn("calculate", prefs.allowed_subagent_tools)
+        self.assertIn("chat_calculate", prefs.allowed_tools)
+        self.assertIn("chat_calculate", prefs.allowed_subagent_tools)
 
     def test_the_description_lists_every_function(self):
         from llm.tools.safe_math import FUNCTIONS

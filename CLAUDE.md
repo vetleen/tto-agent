@@ -312,11 +312,11 @@ output parsed to a dict (`None` for non-JSON results, which then use `end_label`
 ## Math Tools
 
 Two always-on, shared tools in `llm/tools/math_tools.py` (registered in `llm/tools/builtins.py`):
-`random_pick` (integers/decimals in a range, picks from a list, shuffle; `secrets.SystemRandom`)
-and `calculate` (named steps: exact arithmetic, statistics, finance, dates). No code execution.
+`chat_random_pick` (integers/decimals in a range, picks from a list, shuffle; `secrets.SystemRandom`)
+and `chat_calculate` (named steps: exact arithmetic, statistics, finance, dates). No code execution.
 
 - **One-off results.** Stubs tell the model to call the tool again, which is wrong for a draw.
-  `ContextAwareTool.reproducible = False` (only `random_pick`) makes
+  `ContextAwareTool.reproducible = False` (only `chat_random_pick`) makes
   `chat.tool_stub.build_tool_result_stub` keep a result of up to 300 chars in the stub and say not
   to call again; the three stubbing sites pass the body as `result=`. **A new tool whose result
   cannot be had again by calling it again must set it.**

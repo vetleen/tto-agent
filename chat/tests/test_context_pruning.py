@@ -51,11 +51,11 @@ class BuildToolResultStubTests(TestCase):
 
     def test_one_off_tool_keeps_a_short_result(self):
         with patch("chat.tool_stub._is_reproducible", return_value=False):
-            stub = build_tool_result_stub("random_pick", {"kind": "integer"}, result='{"values": [17]}')
-            again = build_tool_result_stub("random_pick", {"kind": "integer"}, result=stub)
-            long = build_tool_result_stub("random_pick", {"kind": "integer"}, result="9" * 301)
-            missing = build_tool_result_stub("random_pick", {"kind": "integer"})
-        self.assertTrue(stub.startswith("[Earlier result of random_pick(kind=integer)"))
+            stub = build_tool_result_stub("chat_random_pick", {"kind": "integer"}, result='{"values": [17]}')
+            again = build_tool_result_stub("chat_random_pick", {"kind": "integer"}, result=stub)
+            long = build_tool_result_stub("chat_random_pick", {"kind": "integer"}, result="9" * 301)
+            missing = build_tool_result_stub("chat_random_pick", {"kind": "integer"})
+        self.assertTrue(stub.startswith("[Earlier result of chat_random_pick(kind=integer)"))
         self.assertIn('It returned: {"values": [17]} ', stub)
         self.assertIn("do not call the tool again", stub)
         self.assertNotIn("Call the tool again", stub)

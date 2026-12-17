@@ -55,7 +55,7 @@ class RandomPickInput(ReasonBaseModel):
 class RandomPickTool(ContextAwareTool):
     """Draw random numbers, or pick from / shuffle a list."""
 
-    name: str = "random_pick"
+    name: str = "chat_random_pick"
     section: str = "chat"  # always on
     reproducible: bool = False  # a new call is a new draw (see chat.tool_stub)
     timeout_seconds: float | None = 10
@@ -136,7 +136,7 @@ class RandomPickTool(ContextAwareTool):
             values = list(items)
             rng.shuffle(values)
 
-        logger.debug("random_pick kind=%s count=%d", kind, len(values))
+        logger.debug("chat_random_pick kind=%s count=%d", kind, len(values))
         return json.dumps(
             {"status": "ok", "kind": kind, "values": values, "note": _DRAW_NOTE},
             ensure_ascii=False,
@@ -170,7 +170,7 @@ def _label_value(value) -> str | None:
 class CalculateTool(ContextAwareTool):
     """Exact arithmetic, statistics, finance and date calculations."""
 
-    name: str = "calculate"
+    name: str = "chat_calculate"
     section: str = "chat"  # always on
     timeout_seconds: float | None = 10
     start_label: str = "Calculating..."
