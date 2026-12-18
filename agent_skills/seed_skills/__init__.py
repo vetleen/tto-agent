@@ -16,6 +16,7 @@ from agent_skills.seed_skills.skill_creator import SKILL_CREATOR
 from agent_skills.seed_skills.skill_management_tools import SKILL_MANAGEMENT_TOOLS
 from agent_skills.seed_skills.slide_deck_tools import SLIDE_DECK_TOOLS
 from agent_skills.seed_skills.immaculate_slide_designer import IMMACULATE_SLIDE_DESIGNER
+from agent_skills.seed_skills.immaculate_slide_planner import IMMACULATE_SLIDE_PLANNER
 from agent_skills.seed_skills.web_deep_researcher import WEB_DEEP_RESEARCHER
 from agent_skills.seed_skills.web_research_tools import WEB_RESEARCH_TOOLS
 from agent_skills.seed_skills.web_researcher import WEB_RESEARCHER
@@ -23,6 +24,7 @@ from agent_skills.seed_skills.web_researcher import WEB_RESEARCHER
 SYSTEM_SKILLS = [
     SKILL_CREATOR, WEB_DEEP_RESEARCHER, WEB_RESEARCHER, DEEP_RESEARCHER, RESEARCHER,
     PATENT_SEARCHER, HUMANIZER, IMMACULATE_SLIDE_DESIGNER,
+    IMMACULATE_SLIDE_PLANNER,
     HUMANIZER_SUBAGENT,
     # Toolkits (kind="toolkit"): slugs end in ``_tools``.
     IMAGE_GENERATION_TOOLS, ASSISTANT_LOOP_TOOLS, CANVAS_TOOLS, DATA_ROOM_TOOLS,
