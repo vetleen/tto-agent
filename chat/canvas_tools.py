@@ -147,6 +147,117 @@ class EditCanvasInput(ReasonBaseModel):
         return value
 
 
+def write_canvas_text(
+    thread_id, *, title: str, content: str, canvas_name: str = "",
+    description: str = "Full rewrite",
+) -> dict:
+    """Create or overwrite a canvas of *thread_id* with *content*: what
+    ``canvas_write`` does, for any tool that writes a whole canvas. Returns the
+    tool result as a dict (``status`` ``ok`` with ``canvas_id`` and size fields,
+    or ``error``). *description* labels the AI-edit checkpoint."""
+    from django.db import IntegrityError
+
+    from chat.models import ChatCanvas
+    from chat.services import (
+        MAX_CANVASES_PER_THREAD,
+        clip_to_canvas,
+        create_canvas_checkpoint,
+        focus_canvas,
+        oversized_content_rejection,
+        record_agent_canvas_view,
+        snapshot_user_edits,
+        truncation_result_fields,
+    )
+
+    # A body over the cap is a runaway, not a document: refuse it before
+    # touching the canvas (the clip below stays as a defensive backstop).
+    rejection = oversized_content_rejection(content)
+    if rejection:
+        return rejection
+
+    # A full rewrite replaces whatever the canvas held, so it also replaces the
+    # truncation marker / source link: set when this write is cut, else cleared.
+    content, original_chars = clip_to_canvas(content)
+    content, stripped_images = _strip_markdown_images(content)
+    # Truncate to the column limit before the lookup so it matches stored titles
+    title = title[:255]
+
+    # Resolve target canvas
+    lookup_title = (canvas_name or title)[:255]
+    try:
+        canvas = ChatCanvas.objects.select_related("accepted_checkpoint").get(
+            thread_id=thread_id, title=lookup_title, deleted_at__isnull=True,
+        )
+        # Preserve any uncommitted user edits before overwriting
+        snapshot_user_edits(canvas)
+        # Update existing canvas
+        canvas.title = title
+        canvas.content = content
+        canvas.truncated_from_chars = original_chars
+        canvas.source_document = None
+        canvas.save(update_fields=[
+            "title", "content", "truncated_from_chars", "source_document", "updated_at",
+        ])
+        created = False
+    except ChatCanvas.DoesNotExist:
+        # Check canvas cap
+        count = ChatCanvas.objects.filter(
+            thread_id=thread_id, deleted_at__isnull=True,
+        ).count()
+        if count >= MAX_CANVASES_PER_THREAD:
+            return {
+                "status": "error",
+                "message": f"Maximum of {MAX_CANVASES_PER_THREAD} canvases per thread reached.",
+            }
+        try:
+            canvas = ChatCanvas.objects.create(
+                thread_id=thread_id, title=title, content=content,
+                truncated_from_chars=original_chars,
+            )
+            created = True
+        except IntegrityError:
+            # Race condition — title was created concurrently
+            canvas = ChatCanvas.objects.select_related("accepted_checkpoint").get(
+                thread_id=thread_id, title=title, deleted_at__isnull=True,
+            )
+            canvas.content = content
+            canvas.truncated_from_chars = original_chars
+            canvas.source_document = None
+            canvas.save(update_fields=[
+                "content", "truncated_from_chars", "source_document", "updated_at",
+            ])
+            created = False
+
+    # An existing canvas with no diff baseline yet (user-created, never
+    # accepted) needs one established at its pre-edit state, so this AI edit
+    # surfaces as a reviewable diff rather than silently overwriting.
+    pre_ai_cp = None
+    if not created and canvas.accepted_checkpoint_id is None:
+        pre_ai_cp = canvas.checkpoints.order_by("-order").first()
+
+    source = "original" if created else "ai_edit"
+    cp = create_canvas_checkpoint(canvas, source=source, description=description)
+    if created:
+        canvas.accepted_checkpoint = cp
+        canvas.save(update_fields=["accepted_checkpoint"])
+    elif pre_ai_cp is not None and canvas.accepted_checkpoint_id is None:
+        canvas.accepted_checkpoint = pre_ai_cp
+        canvas.save(update_fields=["accepted_checkpoint"])
+
+    record_agent_canvas_view(canvas)  # the agent authored this text
+    focus_canvas(thread_id, canvas)
+
+    result = {
+        "status": "ok", "title": canvas.title, "canvas_id": str(canvas.pk),
+        **canvas_size_fields(canvas.content),
+    }
+    if original_chars:
+        result.update(truncation_result_fields(original_chars))
+    if stripped_images:
+        result["warning"] = _MD_IMAGE_WARNING % stripped_images
+    return result
+
+
 class WriteCanvasTool(ContextAwareTool):
     """Create or completely rewrite the canvas document."""
 
@@ -172,111 +283,12 @@ class WriteCanvasTool(ContextAwareTool):
         return drop_args(args, {"content": f"the {len(content):,}-char document"}, _CANVAS_READ_WHERE)
 
     def _run(self, title: str, content: str, canvas_name: str = "", **kwargs) -> str:
-        from django.db import IntegrityError
-
-        from chat.models import ChatCanvas
-        from chat.services import (
-            MAX_CANVASES_PER_THREAD,
-            clip_to_canvas,
-            create_canvas_checkpoint,
-            focus_canvas,
-            oversized_content_rejection,
-            record_agent_canvas_view,
-            snapshot_user_edits,
-            truncation_result_fields,
-        )
-
         thread_id = self.context.conversation_id if self.context else None
         if not thread_id:
             return json.dumps({"status": "error", "message": "No thread context available."})
-
-        # A body over the cap is a runaway, not a document: refuse it before
-        # touching the canvas (the clip below stays as a defensive backstop).
-        rejection = oversized_content_rejection(content)
-        if rejection:
-            return json.dumps(rejection)
-
-        # A full rewrite replaces whatever the canvas held, so it also replaces the
-        # truncation marker / source link: set when this write is cut, else cleared.
-        content, original_chars = clip_to_canvas(content)
-        content, stripped_images = _strip_markdown_images(content)
-        # Truncate to the column limit before the lookup so it matches stored titles
-        title = title[:255]
-
-        # Resolve target canvas
-        lookup_title = (canvas_name or title)[:255]
-        try:
-            canvas = ChatCanvas.objects.select_related("accepted_checkpoint").get(
-                thread_id=thread_id, title=lookup_title, deleted_at__isnull=True,
-            )
-            # Preserve any uncommitted user edits before overwriting
-            snapshot_user_edits(canvas)
-            # Update existing canvas
-            canvas.title = title
-            canvas.content = content
-            canvas.truncated_from_chars = original_chars
-            canvas.source_document = None
-            canvas.save(update_fields=[
-                "title", "content", "truncated_from_chars", "source_document", "updated_at",
-            ])
-            created = False
-        except ChatCanvas.DoesNotExist:
-            # Check canvas cap
-            count = ChatCanvas.objects.filter(
-                thread_id=thread_id, deleted_at__isnull=True,
-            ).count()
-            if count >= MAX_CANVASES_PER_THREAD:
-                return json.dumps({
-                    "status": "error",
-                    "message": f"Maximum of {MAX_CANVASES_PER_THREAD} canvases per thread reached.",
-                })
-            try:
-                canvas = ChatCanvas.objects.create(
-                    thread_id=thread_id, title=title, content=content,
-                    truncated_from_chars=original_chars,
-                )
-                created = True
-            except IntegrityError:
-                # Race condition — title was created concurrently
-                canvas = ChatCanvas.objects.select_related("accepted_checkpoint").get(
-                    thread_id=thread_id, title=title, deleted_at__isnull=True,
-                )
-                canvas.content = content
-                canvas.truncated_from_chars = original_chars
-                canvas.source_document = None
-                canvas.save(update_fields=[
-                    "content", "truncated_from_chars", "source_document", "updated_at",
-                ])
-                created = False
-
-        # An existing canvas with no diff baseline yet (user-created, never
-        # accepted) needs one established at its pre-edit state, so this AI edit
-        # surfaces as a reviewable diff rather than silently overwriting.
-        pre_ai_cp = None
-        if not created and canvas.accepted_checkpoint_id is None:
-            pre_ai_cp = canvas.checkpoints.order_by("-order").first()
-
-        source = "original" if created else "ai_edit"
-        cp = create_canvas_checkpoint(canvas, source=source, description="Full rewrite")
-        if created:
-            canvas.accepted_checkpoint = cp
-            canvas.save(update_fields=["accepted_checkpoint"])
-        elif pre_ai_cp is not None and canvas.accepted_checkpoint_id is None:
-            canvas.accepted_checkpoint = pre_ai_cp
-            canvas.save(update_fields=["accepted_checkpoint"])
-
-        record_agent_canvas_view(canvas)  # the agent authored this text
-        focus_canvas(thread_id, canvas)
-
-        result = {
-            "status": "ok", "title": canvas.title, "canvas_id": str(canvas.pk),
-            **canvas_size_fields(canvas.content),
-        }
-        if original_chars:
-            result.update(truncation_result_fields(original_chars))
-        if stripped_images:
-            result["warning"] = _MD_IMAGE_WARNING % stripped_images
-        return json.dumps(result)
+        return json.dumps(write_canvas_text(
+            thread_id, title=title, content=content, canvas_name=canvas_name,
+        ))
 
 
 class EditCanvasTool(ContextAwareTool):
