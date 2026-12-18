@@ -1,10 +1,11 @@
 """Image Generation Tools (seed toolkit).
 
 A main-agent toolkit that unlocks image generation. Activating it surfaces the
-``chat_generate_image`` tool (``section="skills"``, ``audience="main"``) plus the
-instructions for using it. The tool additionally requires a configured image
-model — when none resolves it is withheld even while the skill is active (see
-core/preferences.py). Sub-agents do not get this tool.
+``chat_generate_image``, ``chat_upscale_image`` and ``chat_crop_image`` tools
+(``section="skills"``, ``audience="main"``) plus the instructions for using them.
+The two that call the image model additionally require a configured image
+model — when none resolves they are withheld even while the skill is active (see
+core/preferences.py); cropping needs no model. Sub-agents do not get these tools.
 """
 
 IMAGE_GENERATION_TOOLS = {
@@ -58,6 +59,14 @@ with the prompt alone.
 shows. Use it when the user wants a sharper, bigger or print-ready version of an image
 they already like — not to change the picture.
 
+## Cropping:
+
+`chat_crop_image` cuts a rectangle out of an existing image into a new image, unchanged
+(no image model call, no cost). Give the box in pixels of that image (`x`, `y` from the
+top left, `width`, `height`; the result that made the image gives its size). Use it to
+hand `chat_generate_image` just the part to redraw or reuse: pass the crop's token in
+`input_images`.
+
 ## Options:
 
 All optional, and not every image model offers them — if the tool says an option isn't
@@ -96,6 +105,6 @@ them vertically instead. The image renders inline in the preview and the chat, a
 Do NOT write markdown image syntax such as `![caption](file.png)` — it does not render and is stripped out. Never invent a token uuid — only use one a tool gave you.
 
 """,
-    "tool_names": ["chat_generate_image", "chat_upscale_image"],
+    "tool_names": ["chat_generate_image", "chat_upscale_image", "chat_crop_image"],
     "kind": "toolkit",
 }

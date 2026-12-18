@@ -253,7 +253,9 @@ unless asked for a mask), and the tool accepts only a mask from the same thread 
 the image. `chat_upscale_image` enlarges an image to 2K/4K with no prompt and no inline preview.
 Both tools are in the Image Generation Tools toolkit and in `core.preferences.IMAGE_MODEL_TOOLS`
 (withheld when no image model resolves) — **a new tool that calls the image model must be added
-there**.
+there**. `chat_crop_image` (same toolkit) cuts a pixel box out of a thread image into a new
+thread-owned asset; it makes no model call, so it is not in `IMAGE_MODEL_TOOLS`. It lets the image
+model get just one part of a mockup.
 
 **Uploaded images are assets too.** An image attachment gets its own attachment-owned `Asset`
 (a copy of the stored, already downscaled bytes: `chat.assets.store_attachment_upload_image`)

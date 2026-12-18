@@ -562,6 +562,154 @@ class ChatUpscaleImageTool(ContextAwareTool):
         })
 
 
+# A crop smaller than this is too little for the image model to redraw from.
+CROP_MIN_SIDE = 16
+
+
+class ChatCropImageInput(ReasonBaseModel):
+    image: str = Field(
+        description="The [[image:<uuid>|...]] token of the image to crop.",
+    )
+    x: int = Field(description="Left edge of the area, in pixels from the image's left edge.")
+    y: int = Field(description="Top edge of the area, in pixels from the image's top edge.")
+    width: int = Field(description="Width of the area in pixels.")
+    height: int = Field(description="Height of the area in pixels.")
+
+
+class ChatCropImageTool(ContextAwareTool):
+    """Cut a rectangle out of an existing image into a new image (no model call)."""
+
+    name: str = "chat_crop_image"
+    section: str = "skills"
+    audience: str = "main"
+    start_label: str = "Cropping image..."
+    end_label: str = "Cropped image"
+
+    def end_label_for_result(self, result: dict) -> str | None:
+        status = result.get("status")
+        if not status:
+            return None
+        return "Cropped image" if status == "ok" else "Image cropping failed"
+
+    description: str = (
+        "Cut a rectangle out of an existing image and save it as a new image, unchanged. "
+        "Use it to hand the image model just one part of a picture (e.g. one illustration "
+        "in a slide mockup, to redraw cleanly with chat_generate_image), or to reuse part "
+        "of an image. Coordinates are pixels of that image, origin at the top left; the "
+        "tool result that made the image gives its width and height. You get back a new "
+        "token and see the crop, so check it caught the right area."
+    )
+    args_schema: type[BaseModel] = ChatCropImageInput
+
+    def _run(self, image: str, x: int, y: int, width: int, height: int, **kwargs) -> str:
+        import io
+
+        from PIL import Image, ImageOps
+
+        from chat.assets import image_asset_source, image_token, store_thread_image
+        from core.images import oversized_dimensions
+
+        context = self.context
+        user = _resolve_user(context)
+        if user is None:
+            return json.dumps({"status": "error", "message": "No user in context."})
+        thread = _resolve_thread(context)
+        if thread is None:
+            return json.dumps({"status": "error", "message": "Could not resolve the conversation."})
+
+        not_found = json.dumps({
+            "status": "error",
+            "message": "That image wasn't found. Pass an [[image:<uuid>|]] token from this conversation.",
+        })
+        asset = _resolve_asset(image, user)
+        if asset is None:
+            return not_found
+        source, _ct = image_asset_source(asset)
+        if source is None:
+            return not_found
+        try:
+            with source.open("rb") as fh:
+                raw = fh.read()
+        except Exception:
+            return not_found
+        if oversized_dimensions(raw) is not None:
+            return json.dumps({"status": "error", "message": "That image is too large to crop."})
+
+        try:
+            with Image.open(io.BytesIO(raw)) as opened:
+                fmt = opened.format
+                im = ImageOps.exif_transpose(opened)
+                im.load()
+        except Exception:
+            return json.dumps({"status": "error", "message": "That image can't be opened."})
+
+        img_w, img_h = im.size
+        if (
+            width < CROP_MIN_SIDE or height < CROP_MIN_SIDE
+            or x < 0 or y < 0 or x + width > img_w or y + height > img_h
+        ):
+            return json.dumps({
+                "status": "error",
+                "message": (
+                    f"The area must lie inside the image, which is {img_w} × {img_h} px, and "
+                    f"be at least {CROP_MIN_SIDE} px a side. You asked for x={x}, y={y}, "
+                    f"width={width}, height={height}."
+                ),
+            })
+
+        cropped = im.crop((x, y, x + width, y + height))
+        buf = io.BytesIO()
+        if fmt == "JPEG":
+            if cropped.mode not in ("RGB", "L"):
+                cropped = cropped.convert("RGB")
+            cropped.save(buf, "JPEG", quality=95)
+            media_type = "image/jpeg"
+        else:
+            # PNG keeps an alpha channel, so a transparent cut-out stays transparent.
+            cropped.save(buf, "PNG")
+            media_type = "image/png"
+        img_bytes = buf.getvalue()
+
+        description = f"Crop of: {asset.description}" if asset.description else "Cropped image"
+        crop_asset = store_thread_image(
+            thread,
+            img_bytes=img_bytes,
+            content_type=media_type,
+            description=description[:500],
+            created_by=user,
+        )
+        token = image_token(crop_asset.id, "")
+
+        preview_attached = True
+        if context is not None:
+            preview_attached = context.try_add_native_asset(
+                {
+                    "asset_id": token,
+                    "b64": base64.b64encode(img_bytes).decode("ascii"),
+                    "media_type": media_type,
+                    "description": description[:500],
+                }
+            )
+        message = (
+            "Cropped image ready. Pass this token to chat_generate_image in input_images "
+            "to redraw or reuse this part; only show it to the user if it helps: "
+            f"{token}"
+        )
+        if not preview_attached:
+            message += (
+                " (Inline preview not attached — the attachment budget for this "
+                "run is exhausted.)"
+            )
+        return json.dumps({
+            "status": "ok",
+            "token": token,
+            "width": width,
+            "height": height,
+            "message": message,
+        })
+
+
 _registry = get_tool_registry()
 _registry.register_tool(ChatGenerateImageTool())
 _registry.register_tool(ChatUpscaleImageTool())
+_registry.register_tool(ChatCropImageTool())
