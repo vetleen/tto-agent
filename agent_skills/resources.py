@@ -774,6 +774,13 @@ def seed_file_resource(
     resource.error = ""
 
     if is_native:
+        # Changed bytes replace the previous blobs, as in replace_resource_file:
+        # drop them first so storage isn't orphaned and, above all, so a stale
+        # derivative isn't kept and served when the new image needs none.
+        if resource.original_file:
+            resource.original_file.delete(save=False)
+        if resource.optimized_file:
+            resource.optimized_file.delete(save=False)
         resource.original_file.save(name, ContentFile(data), save=False)
         # Fallback media type from the extension; overridden below if we produce
         # a vision-optimized derivative.

@@ -397,6 +397,29 @@ class SeedFileResourceTests(TestCase):
         self.assertFalse(res.optimized_file)  # nothing smaller to store
         self.assertEqual(res.media_type, "image/png")  # fallback from extension
 
+    def test_seed_file_resource_changed_image_drops_old_blobs(self):
+        """A re-seeded image that needs no derivative must not keep serving the
+        previous image's derivative, and the replaced blobs are deleted."""
+        from agent_skills.resources import seed_file_resource
+
+        skill = AgentSkill.objects.create(
+            slug="tmp-seed-change", name="Tmp3", instructions="x", level="system",
+        )
+        res = seed_file_resource(skill, data=_noise_image_bytes(), filename="pic.png")
+        self.assertTrue(res.optimized_file)
+        storage = res.original_file.storage
+        old_original, old_optimized = res.original_file.name, res.optimized_file.name
+
+        new_bytes = _solid_image_bytes()
+        res = seed_file_resource(skill, data=new_bytes, filename="pic.png")
+        res.refresh_from_db()
+        self.assertFalse(res.optimized_file)  # the stale derivative is gone
+        self.assertEqual(res.media_type, "image/png")
+        with res.original_file.open("rb") as fh:
+            self.assertEqual(fh.read(), new_bytes)  # what the read path serves
+        self.assertFalse(storage.exists(old_original))
+        self.assertFalse(storage.exists(old_optimized))
+
     def test_stale_file_resource_pruned(self):
         from agent_skills.seed_skills import seed_system_skills
 
