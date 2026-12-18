@@ -9,7 +9,8 @@
  *
  * Usage (chat.html):
  *   WilfredMaskPainter.init({ lightbox, img, enabled, getThreadId, getCsrfToken,
- *                             onDone({image, mask}), onError(message) });
+ *                             onDone({image, mask}), onError(message),
+ *                             onPaintChange(painting) [optional] });
  *   WilfredMaskPainter.refresh();   // after the lightbox opens on an image
  *   WilfredMaskPainter.reset();     // when the lightbox closes
  */
@@ -153,6 +154,7 @@
     syncButtons();
     // The image's box changes with the max-height above: place after layout.
     requestAnimationFrame(placeCanvas);
+    if (cfg.onPaintChange) cfg.onPaintChange(true);
   }
 
   function exitPaintMode() {
@@ -166,6 +168,7 @@
     state.current = null;
     ui.canvas.style.display = "none";
     ui.bar.style.display = "none";
+    if (cfg.onPaintChange) cfg.onPaintChange(false);
     refresh();
   }
 

@@ -348,7 +348,9 @@ the page opens `static/js/question-modal.js` when the turn ends, and the answer 
 `sendMessage` as an **ordinary user message** (`<question>\n→ <labels>`). History stays
 assistant(call) → tool result → the user's answer. `pending_question(thread_id)` (unanswered = no
 visible message after the call) rides on `thread.loaded` so a reload reopens it; any message the
-user sends clears it.
+user sends clears it. Enlarging a picture opens the shared `#image-lightbox` as a gallery of the
+current question's pictures (question images, then option images; ←/→, caption = option label):
+`openImageLightbox(src, alt, {items, index})`; no stepping while the mask painter is painting.
 
 ## Reply-ready Signals
 

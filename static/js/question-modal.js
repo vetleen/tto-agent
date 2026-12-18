@@ -7,7 +7,7 @@
  * closes the pop-up; the bar above the composer reopens it while the question is
  * pending. Any message the user sends clears it (WilfredQuestion.clear()).
  *
- * API: WilfredQuestion.init({onSubmit, onLightbox}), .show(payload, {open}),
+ * API: WilfredQuestion.init({onSubmit, onLightbox(src, alt, gallery)}), .show(payload, {open}),
  * .open(), .close(), .clear(), .pending().
  */
 (function () {
@@ -47,18 +47,32 @@
     }).join("\n\n");
   }
 
-  function imageThumb(img, size) {
-    return '<button type="button" class="wfq-img" data-src="' + esc(assetSrc(img.asset_id)) + '" data-alt="' + esc(img.description || "") + '"'
+  // The current question's pictures in on-screen order (question images, then
+  // option images): the lightbox steps through them with ←/→.
+  function currentGallery() {
+    var q = questions()[state.step];
+    if (!q) return [];
+    var items = (q.images || []).map(function (img) {
+      return { src: assetSrc(img.asset_id), alt: img.description || "", caption: img.description || "Image" };
+    });
+    q.options.forEach(function (o) {
+      if (o.image) items.push({ src: assetSrc(o.image.asset_id), alt: o.image.description || "", caption: o.label });
+    });
+    return items;
+  }
+
+  function imageThumb(img, size, idx) {
+    return '<button type="button" class="wfq-img" data-idx="' + idx + '" data-src="' + esc(assetSrc(img.asset_id)) + '" data-alt="' + esc(img.description || "") + '"'
       + ' title="Enlarge" style="display:block;padding:0;border:1px solid var(--color-default-subtle);border-radius:8px;overflow:hidden;background:var(--color-neutral-secondary-soft);cursor:zoom-in;width:' + size + ';">'
       + '<img src="' + esc(assetSrc(img.asset_id)) + '" alt="' + esc(img.description || "") + '" loading="lazy" style="display:block;width:100%;height:auto;max-height:260px;object-fit:contain;"></button>';
   }
 
   // An option's picture: clicking it selects the option (it is most of the
   // card); the corner button enlarges it.
-  function optionImage(img) {
+  function optionImage(img, idx) {
     return '<div style="position:relative;border:1px solid var(--color-default-subtle);border-radius:8px;overflow:hidden;background:var(--color-neutral-secondary-soft);">'
       + '<img src="' + esc(assetSrc(img.asset_id)) + '" alt="' + esc(img.description || "") + '" loading="lazy" style="display:block;width:100%;height:auto;max-height:260px;object-fit:contain;">'
-      + '<button type="button" class="wfq-img" data-src="' + esc(assetSrc(img.asset_id)) + '" data-alt="' + esc(img.description || "") + '" aria-label="Enlarge image" title="Enlarge"'
+      + '<button type="button" class="wfq-img" data-idx="' + idx + '" data-src="' + esc(assetSrc(img.asset_id)) + '" data-alt="' + esc(img.description || "") + '" aria-label="Enlarge image" title="Enlarge"'
       + ' style="position:absolute;top:6px;right:6px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;cursor:zoom-in;">'
       + '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>'
       + "</button></div>";
@@ -80,7 +94,7 @@
     }).join("");
   }
 
-  function optionCard(o, j, multi, checked, withImages) {
+  function optionCard(o, j, multi, checked, withImages, imgIdx) {
     var role = multi ? "checkbox" : "radio";
     var mark = multi
       ? '<span style="flex:none;width:16px;height:16px;border-radius:4px;border:1.5px solid ' + (checked ? "var(--color-brand)" : "var(--color-default-medium)") + ';background:' + (checked ? "var(--color-brand)" : "transparent") + ';display:inline-flex;align-items:center;justify-content:center;color:var(--color-on-brand);">' + (checked ? '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>' : "") + "</span>"
@@ -92,7 +106,7 @@
       + ' style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;cursor:pointer;'
       + 'border:1px solid ' + (checked ? "var(--color-brand)" : "var(--color-default-subtle)") + ';'
       + 'background:' + (checked ? "var(--color-brand-softer)" : "var(--color-neutral-primary-soft)") + ';">'
-      + (withImages && o.image ? optionImage(o.image) : "")
+      + (withImages && o.image ? optionImage(o.image, imgIdx) : "")
       + '<div style="display:flex;gap:10px;align-items:flex-start;">' + mark
       + '<div style="min-width:0;"><div style="font-size:14px;font-weight:600;color:var(--color-heading);line-height:1.35;">' + esc(o.label) + badge + "</div>"
       + (o.description ? '<div style="font-size:13px;color:var(--color-body);line-height:1.45;margin-top:2px;">' + esc(o.description) + "</div>" : "")
@@ -107,12 +121,13 @@
     var html = '<p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:var(--color-heading);white-space:pre-wrap;">' + esc(q.question) + "</p>";
     if (q.images && q.images.length) {
       html += '<div style="display:grid;grid-template-columns:repeat(' + Math.min(q.images.length, 2) + ',minmax(0,1fr));gap:8px;margin-bottom:14px;">'
-        + q.images.map(function (img) { return imageThumb(img, "100%"); }).join("") + "</div>";
+        + q.images.map(function (img, k) { return imageThumb(img, "100%", k); }).join("") + "</div>";
     }
     if (q.multi_select) html += '<p style="margin:0 0 8px;font-size:12px;color:var(--color-body-subtle);">Pick one or more.</p>';
     html += '<div role="' + (q.multi_select ? "group" : "radiogroup") + '" aria-label="' + esc(q.header || q.question) + '" style="display:grid;grid-template-columns:' + (withImages ? "repeat(2,minmax(0,1fr))" : "1fr") + ';gap:8px;">';
+    var imgIdx = (q.images || []).length;  // gallery index of the next option image
     q.options.forEach(function (o, j) {
-      html += optionCard(o, j, q.multi_select, a.picked.indexOf(o.label) !== -1, withImages);
+      html += optionCard(o, j, q.multi_select, a.picked.indexOf(o.label) !== -1, withImages, o.image ? imgIdx++ : -1);
     });
     html += "</div>";
     // "Other": always offered, free text.
@@ -234,7 +249,8 @@
       var img = e.target.closest(".wfq-img");
       if (img) {
         e.stopPropagation();
-        if (opts.onLightbox) opts.onLightbox(img.getAttribute("data-src"), img.getAttribute("data-alt"));
+        if (opts.onLightbox) opts.onLightbox(img.getAttribute("data-src"), img.getAttribute("data-alt"),
+          { items: currentGallery(), index: parseInt(img.getAttribute("data-idx"), 10) || 0 });
         return;
       }
       var opt = e.target.closest(".wfq-opt");
