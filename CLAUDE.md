@@ -390,7 +390,10 @@ and a skill's `level` (system/org/user):
   on attach/detach, so no new cache breaks). `chat_skill_attach` reports newly unlocked ones as
   `subagents_unlocked` (mid-turn: the prompt can't change). **Listing only, not a gate:**
   `chat_subagent_create(type=…)` accepts any enabled specialization (`allowed_specializations`
-  is unchanged). Tier rule (`allowed_subagent_slugs`): a system playbook names system
+  is unchanged). **Org enablement** (`services.skill_enabled_by_default`): system playbooks and
+  specializations are opt-in per org unless the seed sets `enabled_by_default` (on until an
+  admin switches it off; only `humanizer-subagent` today); system toolkits are always on by
+  default. Tier rule (`allowed_subagent_slugs`): a system playbook names system
   specializations, an org playbook system/org, a user playbook any the user can see. Patent
   Searcher seeds skills-only; Researcher/Web Researcher stay always.
 

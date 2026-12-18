@@ -378,24 +378,26 @@ def skill_enabled_by_default(skill) -> bool:
     """Whether an org that has no explicit ``enabled`` entry for this skill's
     slug sees it as enabled.
 
-    System *playbooks* are opt-in per org (an admin enables them on the org
-    settings page); system *toolkits* and every org/user skill are on unless
-    an admin explicitly disabled them. The three places that read the org
-    ``skills`` prefs (``_org_disabled_info``, ``core.preferences``, the org
+    System *playbooks* (and specializations) are opt-in per org (an admin
+    enables them on the org settings page) unless their seed sets
+    ``enabled_by_default``; system *toolkits* and every org/user skill are on
+    unless an admin explicitly disabled them. The three places that read the
+    org ``skills`` prefs (``_org_disabled_info``, ``core.preferences``, the org
     settings page) all defer to this one rule.
     """
     return (
         getattr(skill, "level", None) != "system"
         or getattr(skill, "kind", None) == AgentSkill.Kind.TOOLKIT
+        or bool(getattr(skill, "enabled_by_default", False))
     )
 
 
 _SYSTEM_SLUGS_CACHE_ATTR = "_cached_active_system_skill_slugs"
 
 
-def _active_system_skill_index(user) -> dict[str, str]:
-    """Return ``{slug: kind}`` for every active system-level skill, memoized on
-    ``user``.
+def _active_system_skill_index(user) -> dict[str, bool]:
+    """Return ``{slug: on_by_default}`` for every active system-level skill
+    (:func:`skill_enabled_by_default`), memoized on ``user``.
 
     This index is *global* — it depends only on the ``AgentSkill`` table, never
     on the user or their org — but system skills are seed-only (there is no
@@ -415,11 +417,12 @@ def _active_system_skill_index(user) -> dict[str, str]:
     cached = getattr(user, _SYSTEM_SLUGS_CACHE_ATTR, None)
     if cached is not None:
         return cached
-    index = dict(
-        AgentSkill.objects.filter(
+    index = {
+        skill.slug: skill_enabled_by_default(skill)
+        for skill in AgentSkill.objects.filter(
             level="system", is_active=True, deleted_at__isnull=True
-        ).values_list("slug", "kind")
-    )
+        ).only("slug", "level", "kind", "enabled_by_default")
+    }
     try:
         setattr(user, _SYSTEM_SLUGS_CACHE_ATTR, index)
     except (AttributeError, TypeError):
@@ -531,8 +534,9 @@ def _org_disabled_info(user) -> tuple[set[str], set[str]]:
 
     *system_tier_disabled*: system *playbook* slugs not explicitly enabled —
     hides only the system tier (org / user skills sharing the slug stay
-    visible). System toolkits are on unless explicitly disabled, so they only
-    ever land in the first set (see :func:`skill_enabled_by_default`).
+    visible). System toolkits and seeds with ``enabled_by_default`` are on
+    unless explicitly disabled, so they only ever land in the first set (see
+    :func:`skill_enabled_by_default`).
 
     The org settings page queries ``AgentSkill`` directly and intentionally
     bypasses this so admins can still toggle disabled skills back on.
@@ -550,9 +554,9 @@ def _org_disabled_info(user) -> tuple[set[str], set[str]]:
     }
 
     system_tier_disabled = set()
-    for slug, kind in _active_system_skill_index(user).items():
-        if kind == AgentSkill.Kind.TOOLKIT:
-            continue  # on by default; an explicit False is in all_tier_disabled
+    for slug, on_by_default in _active_system_skill_index(user).items():
+        if on_by_default:
+            continue  # an explicit False is in all_tier_disabled
         pref = org_skills.get(slug)
         if not isinstance(pref, dict) or pref.get("enabled") is not True:
             system_tier_disabled.add(slug)

@@ -92,6 +92,10 @@ class AgentSkill(models.Model):
     # False = listed only while an attached skill names it in ``subagents``.
     # Not an access gate: chat_subagent_create accepts any enabled one.
     always_available = models.BooleanField(default=True)
+    # System skills only. System playbooks and specializations are opt-in per
+    # org (an admin enables them); True makes this one on unless an admin
+    # switches it off. Set by the seed; see services.skill_enabled_by_default.
+    enabled_by_default = models.BooleanField(default=False, db_default=False)
     # Automatic model choice (chat/auto_model.py): a category key from
     # AUTO_CATEGORIES ("" = none) and an optional reasoning level, used only
     # while the level is one the category's model offers. A main-audience

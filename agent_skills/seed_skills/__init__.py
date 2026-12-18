@@ -114,6 +114,8 @@ def seed_system_skills():
             "subagents": list(skill_data.get("subagents", [])),
             # Specializations: listed always (default) or only through a skill.
             "always_available": skill_data.get("always_available", True),
+            # System playbooks/specializations are opt-in per org unless this is set.
+            "enabled_by_default": skill_data.get("enabled_by_default", False),
             # Automatic model choice: a category key (chat/auto_model.py).
             "preferred_model_category": skill_data.get("preferred_model_category", ""),
             "preferred_reasoning_level": skill_data.get("preferred_reasoning_level", ""),
