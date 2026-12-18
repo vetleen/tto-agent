@@ -159,7 +159,7 @@ def _tool_stub_boundary(messages, raw_tool_turns):
 CANVAS_UPDATED_TOOLS = (
     "canvas_write", "canvas_edit", "document_open_to_canvas",
     "chat_attachment_open_to_canvas", "canvas_paste_user_text",
-    "skill_field_load", "skill_resource_load",
+    "skill_field_load", "skill_resource_load", "canvas_from_subagent_report",
 )
 
 # Slide-deck tools whose status:ok + deck_id payload should refresh the deck

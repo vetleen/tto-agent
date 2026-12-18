@@ -547,7 +547,12 @@ hidden `[Sub-agent result: <id> …]` user message carries the header, `Report: 
 `SUBAGENT_RESULT_INLINE_MAX_TOKENS`=2k) — never the report. The orchestrator reads the report
 (the run's working canvas, or its final message when there is none — `report_source`) with
 `chat_subagent_report_read` (main-only, paged like `canvas_read`), so reports live in tool
-results that age into re-read stubs instead of user messages nothing can prune.
+results that age into re-read stubs instead of user messages nothing can prune. A report that
+*is* the deliverable (e.g. the Humanizer sub-agent's rewrite) goes into a thread canvas with
+`canvas_from_subagent_report` (canvas toolkit; `chat/canvas_tools.py:write_canvas_text`, the
+same path as `canvas_write`): server-side, word for word, never through the orchestrator's
+context. It refuses to replace a canvas that was shared with the run and changed since the
+snapshot unless `overwrite=true`.
 
 **Scratchpad** (`chat/scratchpad_tools.py`, `ChatThread.scratchpad`): an agent-only,
 append-only note store (`scratchpad_append` tool, `SCRATCHPAD_MAX_CHARS`=20k). It is injected

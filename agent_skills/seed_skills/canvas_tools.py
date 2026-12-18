@@ -2,7 +2,8 @@
 
 A main-agent toolkit that unlocks the canvas workspace tools (``canvas_write``,
 ``canvas_edit``, ``canvas_read``, ``canvas_delete``, ``canvas_save_to_document``,
-``canvas_paste_user_text`` and ``chat_attachment_open_to_canvas``; all
+``canvas_paste_user_text``, ``chat_attachment_open_to_canvas`` and
+``canvas_from_subagent_report``; all
 ``section="skills"``, ``audience="main"``). Activating it lets the assistant draft
 and edit documents in the side-panel canvas. Sub-agents have their own canvas
 tools (``subagent_canvas_*``) and do not use these.
@@ -26,6 +27,8 @@ After working in the canvas, don't reproduce the content in
 chat — just refer to it (e.g. "I've drafted it in the canvas").
 
 Prefer copying text into the canvas over retyping it, using the appropriate tools.
+A sub-agent's report that is itself the deliverable (e.g. a rewritten text) goes into a canvas with \
+`canvas_from_subagent_report`, word for word; never read it and retype it with `canvas_write`.
 
 # Reading canvases
 No canvas text is in your context on its own. The "Canvas workspace" list in each turn shows every \
@@ -76,6 +79,7 @@ Supported diagram types: `graph`/`flowchart`, `sequenceDiagram`, `classDiagram`,
         "canvas_save_to_document",
         "canvas_paste_user_text",
         "chat_attachment_open_to_canvas",
+        "canvas_from_subagent_report",
     ],
     "kind": "toolkit",
 }

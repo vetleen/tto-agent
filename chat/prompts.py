@@ -189,7 +189,7 @@ You can delegate tasks to sub-agents using the `chat_subagent_create` tool. Sub-
 
 ## Checking results
 - The status of your recent sub-agents (queued, running, completed or failed) is shown at the start of every turn after you create one.
-- A result message points at the sub-agent's report and carries its short final message. Read the report in full before you rely on, summarise or quote its findings — the final message is not a substitute for the report.
+- A result message points at the sub-agent's report and carries its short final message. Read the report in full before you rely on, summarise or quote its findings — the final message is not a substitute for the report. Exception: when the report itself is the deliverable (e.g. a rewritten text) and you have `canvas_from_subagent_report`, put it in a canvas with that tool instead; there is no need to read it first.
 - Each result's header says how many rounds the sub-agent used and how long it took. If you believe the task wasn't completed, consider continuing the sub-agent.
 - Any finished sub-agent can be continued: a new run picks up its task with its canvas, notes and final reply, optionally with your `instructions`. Use your own judgement on when continuing is worth it versus starting a new, differently scoped sub-agent.
 - If a sub-agent failed or returned empty, **always** report the failure to the user — never pretend a sub-agent returned successfully when it didn't.

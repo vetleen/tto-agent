@@ -594,7 +594,9 @@ class ReadSubagentReportTool(ContextAwareTool):
         "per-read cap, otherwise a page of lines plus an outline (headings with line "
         "ranges) and next_start_line, so you can continue or jump with "
         "start_line/end_line. A sub-agent's result message only points at its report: "
-        "read the report in full before you rely on, summarise or quote its findings."
+        "read the report in full before you rely on, summarise or quote its findings. To "
+        "hand the report itself to the user as a canvas, use canvas_from_subagent_report "
+        "instead of reading and rewriting it."
     )
     args_schema: type[BaseModel] = ReadSubagentReportInput
 
@@ -645,8 +647,135 @@ class ReadSubagentReportTool(ContextAwareTool):
         return json.dumps(result)
 
 
+class CanvasFromSubagentReportInput(ReasonBaseModel):
+    run_id: str = Field(
+        description=(
+            "The id of the finished sub-agent run whose report to copy — the short id from "
+            'its "[Sub-agent result: <id> …]" header (or the full id).'
+        ),
+    )
+    title: str = Field(description="Title for the canvas.")
+    canvas_name: str = Field(
+        default="",
+        description=(
+            "Title of an existing canvas to overwrite with the report, e.g. the canvas you "
+            "shared with the sub-agent. Leave empty to create a new canvas titled `title`, "
+            "or to overwrite the existing canvas whose title equals `title`."
+        ),
+    )
+    overwrite: bool = Field(
+        default=False,
+        description=(
+            "Only after this tool refused because the canvas changed since you shared it: "
+            "true replaces those newer changes with the report anyway. Ask the user first."
+        ),
+    )
+
+
+class CanvasFromSubagentReportTool(ContextAwareTool):
+    """Copy a finished sub-agent's report (its working canvas) into a canvas of
+    the thread, server-side: the text never passes through the main agent's
+    context or output, so it arrives exactly as the sub-agent wrote it."""
+
+    name: str = "canvas_from_subagent_report"
+    audience: str = "main"
+    section: str = "skills"
+    start_label: str = "Copying sub-agent report to canvas..."
+    end_label: str = "Copied sub-agent report to canvas"
+    description: str = (
+        "Put a finished sub-agent's report (the working canvas it delivered) into a canvas "
+        "of this conversation, word for word, without reading it first: a new canvas, or "
+        "an existing one it replaces (the user gets the change as a reviewable diff). Use it "
+        "whenever the report itself is the deliverable, e.g. a rewritten text; never copy a "
+        "report by reading it and calling canvas_write. Refuses when the target canvas was "
+        "shared with the sub-agent and has changed since."
+    )
+    args_schema: type[BaseModel] = CanvasFromSubagentReportInput
+
+    def end_label_for_result(self, result: dict) -> str | None:
+        if result.get("status") != "ok":
+            return "Couldn't copy sub-agent report"
+        return None
+
+    def _run(self, run_id: str, title: str, canvas_name: str = "", overwrite: bool = False,
+             **kwargs) -> str:
+        from chat.canvas_tools import write_canvas_text
+        from chat.models import ChatCanvas, SubAgentRun
+        from chat.subagent_service import report_source
+
+        thread_id = self.context.conversation_id if self.context else None
+        if not thread_id:
+            return json.dumps({"status": "error", "message": "No thread context available."})
+        run, err_msg = _resolve_thread_run(thread_id, run_id)
+        if err_msg:
+            return json.dumps({"status": "error", "message": err_msg})
+        short_id = str(run.id)[:8]
+        if run.status == SubAgentRun.Status.FAILED:
+            return json.dumps({
+                "status": "error",
+                "message": (
+                    f"Sub-agent {short_id} failed, so its report may be incomplete. Continue it "
+                    "(chat_subagent_continue) or start a new one, or read what it left with "
+                    "chat_subagent_report_read."
+                ),
+            })
+        if run.status != SubAgentRun.Status.COMPLETED:
+            return json.dumps({
+                "status": "error",
+                "message": f"Sub-agent {short_id} is still {run.status}; copy its report when it finishes.",
+            })
+        text, source = report_source(run)
+        if source != "canvas" or not text:
+            return json.dumps({
+                "status": "error",
+                "message": (
+                    f"Sub-agent {short_id} left no working canvas, only a final message. Read "
+                    "it with chat_subagent_report_read."
+                ),
+            })
+
+        # The sub-agent worked on a snapshot of the shared canvas taken at spawn.
+        # Replacing a canvas that changed since would silently drop those edits.
+        lookup_title = (canvas_name or title)[:255]
+        if not overwrite:
+            snapshot = next(
+                (e for e in (run.shared_canvases or []) if e.get("title") == lookup_title),
+                None,
+            )
+            if snapshot is not None:
+                current = (
+                    ChatCanvas.objects.filter(
+                        thread_id=thread_id, title=lookup_title, deleted_at__isnull=True,
+                    ).values_list("content", flat=True).first()
+                )
+                if current is not None and current != (snapshot.get("content") or ""):
+                    return json.dumps({
+                        "status": "error",
+                        "conflict": True,
+                        "message": (
+                            f'Canvas "{lookup_title}" has changed since it was shared with '
+                            f"sub-agent {short_id}; copying the report would discard those "
+                            "changes. Ask the user, then either copy into a new canvas (a "
+                            "different title) or retry with overwrite=true."
+                        ),
+                    })
+
+        result = write_canvas_text(
+            thread_id, title=title, content=text, canvas_name=canvas_name,
+            description=f"From sub-agent {short_id}",
+        )
+        if result.get("status") == "ok":
+            result["run_id"] = short_id
+            logger.info(
+                "canvas_from_subagent_report: run=%s canvas=%s chars=%d",
+                run.pk, result.get("canvas_id"), len(text),
+            )
+        return json.dumps(result)
+
+
 # Register on import
 registry = get_tool_registry()
 registry.register_tool(CreateSubagentTool())
 registry.register_tool(ContinueSubagentTool())
 registry.register_tool(ReadSubagentReportTool())
+registry.register_tool(CanvasFromSubagentReportTool())

@@ -190,6 +190,17 @@ class BranchSubagentRunTests(BranchCarryoverBase):
         self.run.refresh_from_db()
         self.assertEqual(self.run.thread_id, self.thread.id)
 
+    def test_branch_copies_the_source_runs_report_to_a_canvas(self):
+        from chat.models import ChatCanvas
+        from chat.subagent_tool import CanvasFromSubagentReportTool
+
+        new = self.branch(self.a1)
+        out = self.tool(CanvasFromSubagentReportTool, new, {"run_id": str(self.run.id)[:8], "title": "R"})
+        self.assertEqual(out["status"], "ok")
+        canvas = ChatCanvas.objects.get(pk=out["canvas_id"])
+        self.assertEqual(canvas.thread_id, new.id)
+        self.assertEqual(canvas.content, "# Report\nFindings")
+
     def test_branch_of_a_branch_still_reads_it(self):
         first = self.branch(self.a1)
         second = self.branch(first.messages.get(content="A1"), thread=first)

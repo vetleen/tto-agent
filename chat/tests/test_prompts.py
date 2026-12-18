@@ -526,6 +526,8 @@ class BuildStaticSystemPromptTests(TestCase):
         prompt = build_static_system_prompt(has_subagent_tool=True)
         self.assertIn("chat_subagent_create", prompt)
         self.assertIn("up to 4 sub-agents", prompt)
+        # A report that is the deliverable is copied server-side, not read and retyped.
+        self.assertIn("canvas_from_subagent_report", prompt)
 
     def test_sequential_subagents(self):
         prompt = build_static_system_prompt(
