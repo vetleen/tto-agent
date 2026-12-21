@@ -1554,6 +1554,7 @@ class SkillResourceSaveTool(ContextAwareTool):
             RESOURCE_COUNT_CAP,
             create_text_resource,
             request_skill_rescan,
+            resource_text_editable,
             update_resource,
         )
         from chat.services import resolve_canvas
@@ -1580,9 +1581,10 @@ class SkillResourceSaveTool(ContextAwareTool):
 
         existing = skill.templates.filter(name=name).first()
         if existing is not None:
-            # Only typed text resources are content-editable; a file resource's
-            # content comes from its upload.
-            if existing.file_type != SkillResource.FileType.TEXT or existing.original_filename:
+            # Typed text and plain-text uploads (.md/.txt, converted to typed
+            # text on save) are content-editable; another file's content comes
+            # from its upload.
+            if not resource_text_editable(existing):
                 return json.dumps({
                     "status": "error",
                     "message": (

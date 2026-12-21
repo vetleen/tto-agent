@@ -1351,9 +1351,11 @@ def _resource_pii_summary(resource) -> dict:
 def _resource_json(resource) -> dict:
     from django.urls import reverse
 
-    editable = (
-        resource.file_type == "text" and not resource.original_filename
-    )
+    from agent_skills.resources import resource_text_editable
+
+    # Typed text, or a READY plain-text upload (.md/.txt): its text is shown
+    # and editable; saving a change turns the upload into typed text.
+    editable = resource_text_editable(resource)
     # Native (pdf/image) resources are streamed through skills_resource_file so the
     # modal can preview them; text resources have no file. original_filename is set
     # for any uploaded file (incl. text-extractable), which is downloadable too.

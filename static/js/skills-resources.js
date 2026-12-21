@@ -629,8 +629,8 @@
       show(modalPdfWrap, true);
       if (r && r.file_url) modalPdf.src = r.file_url;
     } else {
-      // text — typed text is editable; an uploaded text file (has original_filename)
-      // has no inline content, so offer download instead of an empty editor.
+      // text — typed text and READY .md/.txt uploads are editable (editable_content);
+      // another uploaded text file (e.g. .docx) offers download instead.
       var hasInlineText = creating || (r && r.editable_content);
       if (hasInlineText) {
         show(modalContentWrap, true);

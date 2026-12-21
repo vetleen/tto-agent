@@ -303,3 +303,94 @@ class SkillsWithinBudgetTests(TestCase):
         kept_ids, dropped = svc.trim_ids_to_budget_verbose([big.id], None, 50_000)
         self.assertEqual(kept_ids, [str(big.id)])
         self.assertEqual(dropped, [])
+
+
+class PlainTextUploadEditTests(TestCase):
+    """A READY .md/.txt upload shows its text and is editable; a changed save
+    converts it to typed text. Other uploaded files stay rename-only."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="p@example.com", password="pw")
+        self.skill = AgentSkill.objects.create(
+            slug="s", name="S", instructions="i", level="user", created_by=self.user,
+        )
+
+    def _ingest(self, filename, data=b"# Notes\n\nOriginal text"):
+        with patch.object(svc, "_scan_text_guardrail", return_value=CLEAN_GUARDRAIL), \
+                patch.object(svc, "_scan_text_pii", return_value=CLEAN_PII):
+            return svc.ingest_file(self.skill, data=data, filename=filename, user=self.user)
+
+    def test_editability(self):
+        typed = svc.create_text_resource(self.skill, name="T", content="x", user=self.user)
+        self.assertTrue(svc.resource_text_editable(typed))
+        md = self._ingest("notes.md")
+        txt = self._ingest("plain.txt")
+        self.assertTrue(svc.is_plain_text_upload(md))
+        self.assertTrue(svc.resource_text_editable(md))
+        self.assertTrue(svc.resource_text_editable(txt))
+        docx = SkillResource(
+            skill=self.skill, name="d.docx", file_type=SkillResource.FileType.TEXT,
+            original_filename="d.docx", status=SkillResource.Status.READY,
+        )
+        self.assertFalse(svc.resource_text_editable(docx))
+        for ft_, fname in (("pdf", "a.pdf"), ("image", "a.png")):
+            self.assertFalse(svc.resource_text_editable(SkillResource(
+                skill=self.skill, name=fname, file_type=ft_, original_filename=fname,
+                status=SkillResource.Status.READY,
+            )))
+
+    def test_not_editable_unless_ready_and_clean(self):
+        md = self._ingest("notes.md")
+        for status in (SkillResource.Status.PROCESSING, SkillResource.Status.SCAN_FAILED):
+            md.status = status
+            self.assertFalse(svc.resource_text_editable(md))
+        md.status = SkillResource.Status.READY
+        md.is_quarantined = True
+        self.assertFalse(svc.resource_text_editable(md))
+
+    def test_changed_save_converts_upload_to_typed_text(self):
+        md = self._ingest("notes.md")
+        md.pii_categories = {"pii_ordinary_name": True}
+        md.save(update_fields=["pii_categories"])
+        storage = md.original_file.storage
+        blob = md.original_file.name
+        self.assertTrue(storage.exists(blob))
+        hash_before = svc.compute_skill_content_hash(self.skill)
+
+        svc.update_resource(md, content="# Notes\n\nEdited text")
+        md.refresh_from_db()
+
+        self.assertEqual(md.content, "# Notes\n\nEdited text")
+        self.assertEqual(md.content_sha256, svc.resource_content_hash(md.content))
+        self.assertGreater(md.token_count, 0)
+        self.assertEqual(md.original_filename, "")
+        self.assertFalse(md.original_file)
+        self.assertFalse(storage.exists(blob))
+        self.assertEqual(md.media_type, "")
+        self.assertEqual(md.pii_categories, {})
+        self.assertEqual(md.name, "notes.md")
+        self.assertEqual(md.status, SkillResource.Status.READY)
+        self.assertTrue(svc.resource_text_editable(md))
+        # The approval hash moves, and the gate now treats it as typed text.
+        self.assertNotEqual(hash_before, svc.compute_skill_content_hash(self.skill))
+        with patch.object(svc, "_scanning_configured", return_value=True):
+            self.assertFalse(svc.skill_is_approved(self.skill))
+
+    def test_unchanged_save_keeps_the_file(self):
+        md = self._ingest("notes.md")
+        svc.update_resource(md, content=md.content, name="renamed.md")
+        md.refresh_from_db()
+        self.assertEqual(md.original_filename, "notes.md")
+        self.assertTrue(md.original_file)
+        self.assertEqual(md.name, "renamed.md")
+
+    def test_other_upload_content_is_ignored(self):
+        docx = SkillResource.objects.create(
+            skill=self.skill, name="d.docx", file_type=SkillResource.FileType.TEXT,
+            original_filename="d.docx", status=SkillResource.Status.READY,
+            content="extracted",
+        )
+        svc.update_resource(docx, content="replaced")
+        docx.refresh_from_db()
+        self.assertEqual(docx.content, "extracted")
+        self.assertEqual(docx.original_filename, "d.docx")

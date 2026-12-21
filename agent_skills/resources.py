@@ -16,6 +16,9 @@ Scan timing (confirmed with user):
   the gate makes LLM calls and must never run inside a web request). Approval
   is hash-cached on the skill, and each clean text blob's verdict is cached by
   content, so a save only re-scans what actually changed.
+- A plain-text upload (``.md``/``.txt``) shows its text and can be edited; the
+  first changed save turns it into typed text (file dropped,
+  ``original_filename`` cleared), scanned by the gate from then on.
 """
 
 from __future__ import annotations
@@ -83,6 +86,32 @@ def detect_file_type(filename: str) -> str:
         return SkillResource.FileType.PDF
     # docx/dotx/pptx/xlsx/xlsm/msg/eml/txt/md/... all extract to text.
     return SkillResource.FileType.TEXT
+
+
+# Uploads whose extracted text is the file itself, so it can be shown and edited.
+PLAIN_TEXT_UPLOAD_EXTENSIONS = frozenset({"md", "txt"})
+
+
+def is_plain_text_upload(resource: SkillResource) -> bool:
+    return (
+        resource.file_type == SkillResource.FileType.TEXT
+        and bool(resource.original_filename)
+        and _ext_of(resource.original_filename) in PLAIN_TEXT_UPLOAD_EXTENSIONS
+    )
+
+
+def resource_text_editable(resource: SkillResource) -> bool:
+    """Whether the resource's text is shown and editable: typed text, or a
+    plain-text upload that finished processing and is not quarantined."""
+    if resource.file_type != SkillResource.FileType.TEXT:
+        return False
+    if not resource.original_filename:
+        return True
+    return (
+        is_plain_text_upload(resource)
+        and resource.status == SkillResource.Status.READY
+        and not resource.is_quarantined
+    )
 
 
 def _org_id_for_skill(skill: AgentSkill, user) -> int | None:
@@ -798,11 +827,12 @@ def seed_file_resource(
 def update_resource(
     resource: SkillResource, *, name=None, content=None, kind=None
 ) -> None:
-    """Rename a resource, retype its kind, and/or edit a typed text resource's
+    """Rename a resource, retype its kind, and/or edit a text resource's
     content.
 
-    Content is editable only for typed text resources (no original file);
-    uploaded files are rename-only. ``kind`` (reference/template) is editable for
+    Content is editable for typed text and for READY plain-text uploads
+    (:func:`resource_text_editable`); a changed save converts such an upload to
+    typed text. Other uploaded files are rename-only. ``kind`` (reference/template) is editable for
     any resource. Typed text is (re)scanned by the approval gate, not here, so
     this makes no LLM calls — the caller queues the gate via
     ``request_skill_rescan``. Recomputes the skill standing count.
@@ -820,13 +850,24 @@ def update_resource(
         resource.kind = kind
         fields.append("kind")
 
-    content_editable = (
-        resource.file_type == SkillResource.FileType.TEXT
-        and not resource.original_filename
-    )
-    if content is not None and content_editable:
+    if content is not None and resource_text_editable(resource):
         content = content[:MAX_RESOURCE_CHARS]
         if content != resource.content:
+            if resource.original_filename:
+                # A plain-text upload becomes typed text: the file no longer
+                # matches, and the upload scan's verdict no longer describes the
+                # text (the approval gate scans it from now on).
+                if resource.original_file:
+                    resource.original_file.delete(save=False)
+                if resource.optimized_file:
+                    resource.optimized_file.delete(save=False)
+                resource.original_filename = ""
+                resource.media_type = ""
+                resource.pii_categories = {}
+                fields += [
+                    "original_file", "optimized_file", "original_filename",
+                    "media_type", "pii_categories",
+                ]
             resource.content = content
             resource.content_sha256 = resource_content_hash(content)
             resource.token_count = count_tokens(content)

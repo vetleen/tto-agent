@@ -1362,6 +1362,48 @@ class SkillResourceEndpointTests(TestCase):
         self.assertEqual(data["name"], "B")
         self.assertEqual(data["content"], "y")
 
+    def _upload_row(self, filename, content):
+        from django.core.files.base import ContentFile
+
+        from agent_skills.models import SkillResource
+
+        res = SkillResource(
+            skill=self.skill, name=filename, kind="reference", file_type="text",
+            original_filename=filename, status="ready", content=content,
+        )
+        res.original_file.save(filename, ContentFile(content.encode()), save=False)
+        res.save()
+        return res
+
+    def test_plain_text_upload_is_shown_and_editable(self):
+        from agent_skills.views import _resource_json
+
+        md = self._upload_row("notes.md", "# Upload")
+        data = _resource_json(md)
+        self.assertTrue(data["editable_content"])
+        self.assertEqual(data["content"], "# Upload")
+        self.assertTrue(data["download_url"])  # still a file until edited
+
+        resp = self.client.post(
+            reverse("agent_skills_resource_update",
+                    kwargs={"skill_id": self.skill.id, "resource_id": md.id}),
+            {"name": "notes.md", "content": "# Edited"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        out = resp.json()["resource"]
+        self.assertTrue(out["editable_content"])
+        self.assertEqual(out["content"], "# Edited")
+        self.assertEqual(out["original_filename"], "")
+        self.assertEqual(out["download_url"], "")
+
+    def test_other_text_upload_stays_download_only(self):
+        from agent_skills.views import _resource_json
+
+        docx = self._upload_row("d.docx", "extracted")
+        data = _resource_json(docx)
+        self.assertFalse(data["editable_content"])
+        self.assertEqual(data["content"], "")
+
     def test_delete_resource(self):
         r = self.client.post(
             self._url("agent_skills_resource_create"), {"name": "A", "content": "x"}

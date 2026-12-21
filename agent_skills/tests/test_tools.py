@@ -1430,6 +1430,26 @@ class SkillResourceSaveToolTests(_ResourceToolTestBase):
         self.assertEqual(result["status"], "error")
         self.assertIn("file", result["message"])
 
+    def test_overwrites_plain_text_upload_as_typed_text(self):
+        from django.core.files.base import ContentFile
+
+        from agent_skills.models import SkillResource
+
+        res = SkillResource(
+            skill=self.skill, name="notes.md", kind="reference",
+            file_type="text", original_filename="notes.md", status="ready",
+            content="old upload text",
+        )
+        res.original_file.save("notes.md", ContentFile(b"old upload text"), save=False)
+        res.save()
+        result = json.loads(self.tool._run(skill_slug="res-skill", name="notes.md"))
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["created"])
+        res.refresh_from_db()
+        self.assertEqual(res.content, "Resource body from canvas.")
+        self.assertEqual(res.original_filename, "")
+        self.assertFalse(res.original_file)
+
     def test_count_cap_enforced(self):
         from agent_skills.models import SkillResource
         from agent_skills.resources import RESOURCE_COUNT_CAP
