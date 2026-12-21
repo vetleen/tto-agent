@@ -80,6 +80,7 @@ _**Do not** relay to the user the prompt you used, even if the image generation 
 - **Commit to one big idea, not effects everywhere.** The style shows through one dominant element, supported by its material, fonts and spacing. Everything else stays calm in the same style, at normal reading size. Two elements fighting at the same size means the mockup is shouting: keep the stronger one and calm the rest. Busier is louder, not bolder.
 - **If one direction is already chosen,** vary the layout questions a picture can answer: what leads, how the slide is arranged, the order, how dense it is, what's biggest, where the eye goes.
 - Specify these banned elements every time: *NO* eyebrows above any element, *NO* takeaway bar or box, *NO* left-border accent on any element.
+- Use common PowerPoint parlance to describe slide content, like "difference arrow", "Marimekko chart" or "Harvey balls".
 
 ### Replicating mockups
 
