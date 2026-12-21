@@ -65,7 +65,7 @@ MAX_SLIDES_PER_DECK = 60
 # Dense consulting exhibits — a maturity×applicability matrix, a process map, a
 # scorecard grid — legitimately place many small text/shape/icon elements, so
 # the cap is generous. It only guards against a runaway slide.
-MAX_ELEMENTS_PER_SLIDE = 60
+MAX_ELEMENTS_PER_SLIDE = 100
 MAX_PREVIEW_SLIDES_PER_CALL = 4
 MAX_CHART_SERIES = 8
 MAX_CHART_POINTS = 30
