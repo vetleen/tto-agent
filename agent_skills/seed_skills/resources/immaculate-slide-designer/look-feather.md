@@ -4,13 +4,6 @@ description: "An iridescent teal vane beside a grey-brown one, split by a fine s
 image: look-feather.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Speculum_Feather_from_Pacific_Black_Duck.jpg
 image_license: CC0 (Hallo3800)
-colors:
-  earth: "#715F46"
-  moss: "#415B3F"
-  teal: "#47AEA6"
-  sheen: "#C0ECEE"
-  umber: "#242319"
-background: earth
 typography:
   headline:
     fontFamily: "Lora"
@@ -50,22 +43,6 @@ The reference picture is a macro photograph of an iridescent teal speculum feath
 ## Colors
 
 Warm earth brown and moss green, with one cool, bright outlier: iridescent teal reaching near-white glints.
-
-The colors are measured from the reference picture. In it, earth is the warm brown of the blurred backdrop; moss is the green of the blurred backdrop; teal is the iridescent vane; sheen is the brightest glints on the vane, small and scattered; umber is the darkest shadows on the feather and its dark edges.
-
-### Primary
-
-- teal
-
-### Secondary
-
-- sheen
-
-### Neutral
-
-- earth
-- moss
-- umber
 
 ## Typography
 

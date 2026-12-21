@@ -4,13 +4,6 @@ description: "Pale blue-grey ice plates split by long dark-blue cracks, breaking
 image: look-glacier.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Cracked_glacier_ice_(8141642993).jpg
 image_license: Public domain (NASA / George Hale, Operation IceBridge)
-colors:
-  snow: "#B7B8BC"
-  frost: "#D3D3D4"
-  shadow: "#5E7082"
-  crevasse: "#354B65"
-  deep: "#152E4D"
-background: snow
 typography:
   headline:
     fontFamily: "Faustina"
@@ -50,22 +43,6 @@ The reference picture is an aerial photograph of heavily crevassed glacier ice i
 ## Colors
 
 A narrow cool range of blue-greys, from pale frost to deep navy, with no warm color.
-
-The colors are measured from the reference picture. In it, snow is the open surface of the ice plates; frost is the brightest sunlit faces; shadow is the shaded sides of the broken blocks; crevasse is the blue inside the cracks; deep is the darkest depths of the cracks.
-
-### Primary
-
-- crevasse
-
-### Secondary
-
-- deep
-
-### Neutral
-
-- snow
-- frost
-- shadow
 
 ## Typography
 

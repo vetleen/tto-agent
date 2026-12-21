@@ -4,13 +4,6 @@ description: "Dried brown stems and flower heads fanned across white paper, held
 image: look-herbarium.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Espeletia_curialensis_Cuatrec._(US00132102).png
 image_license: CC0 (Smithsonian Institution, US National Herbarium)
-colors:
-  paper: "#F1F6EC"
-  linen: "#B9B9A4"
-  olive: "#716644"
-  umber: "#554726"
-  bark: "#3B2F17"
-background: paper
 typography:
   headline:
     fontFamily: "PT Serif"
@@ -50,25 +43,6 @@ The reference picture is a detail of a pressed plant specimen on a herbarium she
 ## Colors
 
 A warm earth range of olive, umber and dark bark on near-white paper, with one pale neutral grey.
-
-The colors are measured from the reference picture. In it, paper is the open sheet; linen is the tape strips and the shading of the glue; olive is the woolly stems; umber is the dried leaves; bark is the darkest flower heads.
-
-### Primary
-
-- bark
-
-### Secondary
-
-- umber
-
-### Tertiary
-
-- olive
-
-### Neutral
-
-- paper
-- linen
 
 ## Typography
 

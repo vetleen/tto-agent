@@ -4,12 +4,6 @@ description: "A ridged bootprint pressed into fine grey dust, with sharp black s
 image: look-lunar.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Apollo_11_bootprint.jpg
 image_license: Public domain (NASA / Buzz Aldrin, AS11-40-5878)
-colors:
-  dust: "#AAADAB"
-  ash: "#635F61"
-  shadow: "#211F1F"
-  sunlit: "#E2EAEA"
-background: dust
 typography:
   headline:
     fontFamily: "Unbounded"
@@ -49,21 +43,6 @@ The reference picture is Buzz Aldrin's photograph of his bootprint in the lunar 
 ## Colors
 
 Near-neutral greys from near-black to near-white; the lightest have a faint cool tint.
-
-The colors are measured from the reference picture. In it, dust is the open lunar soil; ash is the darker soil and the shaded grains; shadow is the shadow inside the bootprint and beside the pebbles; sunlit is the sunlit rims of the bootprint and the pebbles, small and bright.
-
-### Primary
-
-- shadow
-
-### Secondary
-
-- ash
-
-### Neutral
-
-- dust
-- sunlit
 
 ## Typography
 

@@ -4,13 +4,6 @@ description: "Dark, gold-edged forms rising through a glowing deep-teal field, w
 image: look-nebula.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Eagle_nebula_pillars.jpg
 image_license: Public domain (NASA, ESA and STScI)
-colors:
-  deep-teal: "#193C31"
-  rust: "#482F15"
-  gold: "#BD9946"
-  pale-gold: "#D7C797"
-  magenta: "#E367C4"
-background: deep-teal
 typography:
   headline:
     fontFamily: "Archivo"
@@ -50,25 +43,6 @@ The reference picture is a Hubble Space Telescope photograph of a nebula: a tall
 ## Colors
 
 A dark range from deep teal to rust, lit by gold and pale gold, with one bright outlier, magenta.
-
-The colors are measured from the reference picture. In it, deep teal is the glowing field behind the pillar; rust is the dense pillar itself; gold is the lit edges of the pillar; pale gold is the brightest glow; magenta is the stars, rare and small.
-
-### Primary
-
-- gold
-
-### Secondary
-
-- rust
-
-### Tertiary
-
-- magenta
-
-### Neutral
-
-- deep-teal
-- pale-gold
 
 ## Typography
 

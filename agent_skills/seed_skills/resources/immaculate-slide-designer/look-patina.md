@@ -4,13 +4,6 @@ description: "Pale blue-green verdigris streaked with dark bronze, against warm 
 image: look-patina.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Florence-Neptune%27s_Verdigris.jpg
 image_license: CC0 (Whythealgarve)
-colors:
-  stone: "#A5937F"
-  verdigris: "#81C1D3"
-  frost: "#C7F9FD"
-  bronze: "#3B4844"
-  soot: "#151A17"
-background: stone
 typography:
   headline:
     fontFamily: "Faustina"
@@ -50,22 +43,6 @@ The reference picture is a close-up photograph of bronze sea gods on the Fountai
 ## Colors
 
 Warm sandstone brown against cool blue-green verdigris and green-black bronze, spanning near-white to near-black.
-
-The colors are measured from the reference picture. In it, stone is the sandstone wall behind the figures; verdigris is the pale blue-green patina covering the bronze; frost is the brightest highlights on the patina; bronze is the dark streaks of bare metal where water has run; soot is the deepest shadows and darkest streaks.
-
-### Primary
-
-- verdigris
-
-### Secondary
-
-- bronze
-
-### Neutral
-
-- stone
-- frost
-- soot
 
 ## Typography
 

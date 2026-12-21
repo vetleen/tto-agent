@@ -4,11 +4,6 @@ description: "Fine dark ink lines and hatching on warm cream paper."
 image: look-patent.jpg
 image_source: https://commons.wikimedia.org/wiki/File:821393_-_Flying_Machine_-_Wright_Brothers_-_NARA_-_2524937_(page_1).jpg
 image_license: Public domain (Public Domain Mark 1.0)
-colors:
-  paper: "#DBC7AD"
-  shade: "#C5B59E"
-  ink: "#3F3B36"
-background: paper
 typography:
   headline:
     fontFamily: "Faustina"
@@ -48,17 +43,6 @@ The reference picture is a 1906 patent drawing of an early flying machine: a fin
 ## Colors
 
 A narrow warm range: two close cream paper tones and one dark warm-grey ink.
-
-The colors are measured from the reference picture. In it, paper is the open field; shade is the slightly darker tone where the paper is aged and stained; ink is the line work and the numbers.
-
-### Primary
-
-- ink
-
-### Neutral
-
-- paper
-- shade
 
 ## Typography
 

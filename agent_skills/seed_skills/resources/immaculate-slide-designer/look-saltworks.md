@@ -4,13 +4,6 @@ description: "Long strips of navy and green ponds divided by straight dikes, acr
 image: look-saltworks.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Salt_evaporation_ponds_south_of_the_Dead_Sea_(iss071e235396).jpg
 image_license: Public domain (NASA Johnson, ISS071-E-235396)
-colors:
-  desert: "#A87C61"
-  sand: "#DCB693"
-  green: "#47876C"
-  navy: "#081628"
-  umber: "#574642"
-background: desert
 typography:
   headline:
     fontFamily: "Fira Sans"
@@ -50,22 +43,6 @@ The reference picture is a photograph from the International Space Station (26 J
 ## Colors
 
 Warm tans and browns of desert, with one cool band of pond colors from green to navy-black.
-
-The colors are measured from the reference picture. In it, desert is the open desert terrain; sand is the palest salt flats and dry ground; green is the green ponds; navy is the darkest ponds; umber is the shadowed mountain ridges and dark ground.
-
-### Primary
-
-- green
-
-### Secondary
-
-- navy
-
-### Neutral
-
-- desert
-- sand
-- umber
 
 ## Typography
 

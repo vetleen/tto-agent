@@ -4,13 +4,6 @@ description: "Violet channels branching through olive and lime land into a deep 
 image: look-delta.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Lena_River_Delta_-_Landsat_2000.jpg
 image_license: Public domain (NASA/USGS Landsat)
-colors:
-  indigo: "#010036"
-  olive: "#58653F"
-  lime: "#BBCC56"
-  violet: "#714194"
-  rose: "#B0765A"
-background: indigo
 typography:
   headline:
     fontFamily: "Cormorant Garamond"
@@ -50,25 +43,6 @@ The reference picture is a false-colour Landsat satellite image of a large river
 ## Colors
 
 A dark indigo field against warm olive, lime and rose land, cut through with violet.
-
-The colors are measured from the reference picture. In it, indigo is the sea, the open field; olive is the delta's land; lime is the brightest land; violet is the river channels; rose is the tundra.
-
-### Primary
-
-- lime
-
-### Secondary
-
-- violet
-
-### Tertiary
-
-- rose
-
-### Neutral
-
-- indigo
-- olive
 
 ## Typography
 

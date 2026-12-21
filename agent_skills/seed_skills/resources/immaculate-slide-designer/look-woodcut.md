@@ -4,13 +4,6 @@ description: "Inked outlines with olive leaves and red hanging pods, washed in c
 image: look-woodcut.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Calechutischer_Pfeffer_Leonhart_Fuchs_1543.jpg
 image_license: Public domain (Heinrich Füllmaurer, 1543)
-colors:
-  paper: "#EFE7D8"
-  red: "#C54A30"
-  olive: "#73683C"
-  sage: "#948C67"
-  ink: "#271D0F"
-background: paper
 typography:
   headline:
     fontFamily: "Be Vietnam Pro"
@@ -50,25 +43,6 @@ The reference picture is a hand-colored woodcut of a chili pepper plant (*Capsic
 ## Colors
 
 Warm cream paper with muted olive and sage greens, one saturated red, and dark brown-black ink.
-
-The colors are measured from the reference picture. In it, paper is the cream page; red is the ripe hanging pods; olive is the darker green of the leaves; sage is the lighter leaves and the unripe pod; ink is the printed outlines and the darkest pods.
-
-### Primary
-
-- red
-
-### Secondary
-
-- olive
-
-### Tertiary
-
-- sage
-
-### Neutral
-
-- paper
-- ink
 
 ## Typography
 

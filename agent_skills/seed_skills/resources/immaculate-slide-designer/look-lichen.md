@@ -4,13 +4,6 @@ description: "Chartreuse lichen crusts on pink stone chips, set in dark moss."
 image: look-lichen.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Red_granite_chips_with_map_lichen.jpg
 image_license: CC0 (W.carter)
-colors:
-  moss: "#2B2420"
-  lichen: "#CDD179"
-  granite: "#C28765"
-  stone: "#A29B80"
-  pale: "#F6F3EA"
-background: moss
 typography:
   headline:
     fontFamily: "Lora"
@@ -50,25 +43,6 @@ The reference picture is a close-up of granite chips coated in crusts of map lic
 ## Colors
 
 Earthy mid-tones — chartreuse, pink-brown and grey-beige — on a near-black ground, with one pale near-white.
-
-The colors are measured from the reference picture. In it, moss is the dark ground between the chips, the open field; lichen is the chartreuse crusts; granite is the pink stone and the orange capsules; stone is the grey-beige rock surface; pale is the pale lichen rosettes and highlights.
-
-### Primary
-
-- lichen
-
-### Secondary
-
-- granite
-
-### Tertiary
-
-- pale
-
-### Neutral
-
-- moss
-- stone
 
 ## Typography
 

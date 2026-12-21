@@ -4,13 +4,6 @@ description: "Rainbow-lit prisms and glittering clusters on a dark slate field."
 image: look-crystal.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Gadolinium_acetate_under_microscope_polarizer.jpg
 image_license: CC0 (Brainandforce)
-colors:
-  slate: "#3B514A"
-  cyan: "#26D6FA"
-  yellow: "#FCFA77"
-  violet: "#8D77E5"
-  pale: "#E9F9E1"
-background: slate
 typography:
   headline:
     fontFamily: "Andada Pro"
@@ -50,25 +43,6 @@ The reference picture is a polarised-light micrograph of crystals: flat rectangu
 ## Colors
 
 A dark grey-green field against a full spectrum of bright cyan, yellow, violet and near-white.
-
-The colors are measured from the reference picture. In it, slate is the dark open field; cyan, yellow and violet are the brightest bands of interference colour across the prisms; pale is the white glints on the brightest edges.
-
-### Primary
-
-- pale
-
-### Secondary
-
-- cyan
-
-### Tertiary
-
-- yellow
-- violet
-
-### Neutral
-
-- slate
 
 ## Typography
 

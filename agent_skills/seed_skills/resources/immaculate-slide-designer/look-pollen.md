@@ -4,12 +4,6 @@ description: "Spiky spheres and honeycomb ovals lit in grey, crowded on a near-b
 image: look-pollen.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Misc_pollen.jpg
 image_license: Public domain (Dartmouth College Electron Microscope Facility)
-colors:
-  void: "#181818"
-  shade: "#4F4F4F"
-  grain: "#9C9C9C"
-  spine: "#F2F2F2"
-background: void
 typography:
   headline:
     fontFamily: "PT Serif"
@@ -49,21 +43,6 @@ The reference picture is a black-and-white scanning electron micrograph of polle
 ## Colors
 
 Neutral greys only, from near-black to near-white, with no hue.
-
-The colors are measured from the reference picture. In it, void is the dark field between the grains; shade is the shaded sides of the grains and the small smooth grains; grain is the lit surfaces; spine is the brightest spine tips and ridges, small and scattered.
-
-### Primary
-
-- spine
-
-### Secondary
-
-- grain
-
-### Neutral
-
-- void
-- shade
 
 ## Typography
 

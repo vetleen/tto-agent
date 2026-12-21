@@ -4,13 +4,6 @@ description: "Magenta and golden corals under a turquoise mirrored surface in de
 image: look-coral.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Colorful_underwater_landscape_of_a_coral_reef.jpg
 image_license: Public domain (Jim E. Maragos, US Fish and Wildlife Service)
-colors:
-  deep: "#073767"
-  turquoise: "#1B97AC"
-  magenta: "#CA5E82"
-  gold: "#BEA65E"
-  sand: "#DBCAAA"
-background: deep
 typography:
   headline:
     fontFamily: "Faustina"
@@ -50,25 +43,6 @@ The reference picture is an underwater photograph of a shallow coral reef: mound
 ## Colors
 
 Saturated warm pinks and golds against cool deep blue and turquoise, with one pale sand.
-
-The colors are measured from the reference picture. In it, deep is the open blue water; turquoise is the water surface and the shallows; magenta is the cauliflower corals; gold is the branching staghorn coral and the fish; sand is the pale reflections and coral tips.
-
-### Primary
-
-- magenta
-
-### Secondary
-
-- gold
-
-### Tertiary
-
-- turquoise
-
-### Neutral
-
-- deep
-- sand
 
 ## Typography
 

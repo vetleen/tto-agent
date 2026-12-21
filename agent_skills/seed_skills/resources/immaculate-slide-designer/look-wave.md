@@ -4,12 +4,6 @@ description: "A towering indigo wave with clawed cream foam curling under a buff
 image: look-wave.jpg
 image_source: https://www.metmuseum.org/art/collection/search/45434
 image_license: Public domain (The Metropolitan Museum of Art, Open Access; H. O. Havemeyer Collection, JP1847)
-colors:
-  sky: "#EADABC"
-  foam: "#FBF7E3"
-  prussian: "#397296"
-  indigo: "#294867"
-background: sky
 typography:
   headline:
     fontFamily: "Source Serif 4"
@@ -49,21 +43,6 @@ The reference picture is Katsushika Hokusai's color woodblock print *Under the W
 ## Colors
 
 Two families: warm buff and cream, and cool blues from Prussian blue to dark indigo.
-
-The colors are measured from the reference picture. In it, sky is the buff sky across the top of the print; foam is the unprinted paper of the foam and the wave faces; prussian is the lighter blue stripes inside the waves; indigo is the dark blue mass of the great wave and its outlines.
-
-### Primary
-
-- indigo
-
-### Secondary
-
-- prussian
-
-### Neutral
-
-- sky
-- foam
 
 ## Typography
 

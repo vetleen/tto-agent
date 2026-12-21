@@ -4,13 +4,6 @@ description: "A sweeping green light curtain across a deep blue starry sky, over
 image: look-aurora.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Aurora_borealis_over_Eielson_Air_Force_Base,_Alaska.jpg
 image_license: Public domain (US Air Force photo by Senior Airman Joshua Strang)
-colors:
-  sky: "#283F69"
-  aurora: "#8ECFB5"
-  glow: "#C8F8F0"
-  lavender: "#A89CB1"
-  amber: "#CB804B"
-background: sky
 typography:
   headline:
     fontFamily: "Merriweather"
@@ -50,25 +43,6 @@ The reference picture is a night photograph of the aurora borealis: a broad gree
 ## Colors
 
 A cool night range from deep navy blue to mint green and a near-white glow, with soft lavender and one rare warm amber.
-
-The colors are measured from the reference picture. In it, sky is the open night sky; aurora is the green curtain; glow is its brightest core; lavender is the snow and the pink-violet haze near the horizon; amber is the few warm lights on the horizon, rare and small.
-
-### Primary
-
-- glow
-
-### Secondary
-
-- aurora
-
-### Tertiary
-
-- amber
-
-### Neutral
-
-- sky
-- lavender
 
 ## Typography
 

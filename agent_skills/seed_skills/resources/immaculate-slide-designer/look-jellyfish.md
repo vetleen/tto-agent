@@ -4,12 +4,6 @@ description: "A small orange ring of light with fine pale tentacles, alone in ne
 image: look-jellyfish.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Coronate_of_the_genus_Atolla_Puerto_Rico_28_April_2015.png
 image_license: Public domain (NOAA Office of Ocean Exploration and Research)
-colors:
-  abyss: "#07102D"
-  orange: "#ED8863"
-  rust: "#BB654F"
-  pale: "#F2DFE2"
-background: abyss
 typography:
   headline:
     fontFamily: "Oswald"
@@ -49,21 +43,6 @@ The reference picture is a NOAA photograph of a crown jellyfish of the genus *At
 ## Colors
 
 Near-black navy with one small warm outlier in orange and rust, and a pinkish near-white.
-
-The colors are measured from the reference picture. In it, abyss is the open water that fills almost the whole frame; orange is the lit ring of the jellyfish's bell; rust is the ring's darker segments and its red center; pale is the translucent tentacles and bell rim. Orange, rust and pale together cover well under one percent of the picture.
-
-### Primary
-
-- orange
-
-### Secondary
-
-- rust
-
-### Neutral
-
-- abyss
-- pale
 
 ## Typography
 

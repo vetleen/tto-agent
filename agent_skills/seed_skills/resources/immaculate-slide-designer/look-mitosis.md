@@ -4,13 +4,6 @@ description: "Violet and lavender cells on open white, with small, rare touches 
 image: look-mitosis.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Lesi%C3%B3n_intraepitelial_escamosa_de_alto_grado_(HSIL)_(9321367240).jpg
 image_license: Public domain (Public Domain Mark 1.0)
-colors:
-  white: "#FCFDFE"
-  lavender: "#DBC2EB"
-  violet: "#9B68C5"
-  indigo: "#5A2298"
-  crimson: "#DE4276"
-background: white
 typography:
   headline:
     fontFamily: "Libre Baskerville"
@@ -50,25 +43,6 @@ The reference picture is a light-microscope photograph of stained tissue: dense 
 ## Colors
 
 A cool range from near-white through lavender and violet to deep indigo, with one warm outlier, crimson.
-
-The colors are measured from the reference picture. In it, white is the open field around the tissue; lavender and violet are the mass of the cells; indigo is the darkest, the nuclei; crimson is rare and small, the blood cells that catch the eye.
-
-### Primary
-
-- indigo
-
-### Secondary
-
-- violet
-
-### Tertiary
-
-- crimson
-
-### Neutral
-
-- white
-- lavender
 
 ## Typography
 

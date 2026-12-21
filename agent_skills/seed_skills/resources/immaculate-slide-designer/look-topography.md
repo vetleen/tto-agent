@@ -4,12 +4,6 @@ description: "Dense red-brown contour lines on cream paper."
 image: look-topography.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Mount_Washington_topographic_map_1896.png
 image_license: Public domain (US Geological Survey, PD-USGov-USGS)
-colors:
-  paper: "#F8EB9E"
-  ochre: "#EBB670"
-  contour: "#C37B3B"
-  ink: "#753B02"
-background: paper
 typography:
   headline:
     fontFamily: "Barlow Semi Condensed"
@@ -49,21 +43,6 @@ The reference picture is a detail of an 1896 topographic map: dense contour line
 ## Colors
 
 A narrow warm range from pale cream through ochre and orange-brown to a deep brown ink.
-
-The colors are measured from the reference picture. In it, paper is the open field; ochre is the tinted paper between closely packed lines; contour is the contour lines themselves; ink is the darkest lines, where contours crowd together.
-
-### Primary
-
-- ink
-
-### Secondary
-
-- contour
-
-### Neutral
-
-- paper
-- ochre
 
 ## Typography
 

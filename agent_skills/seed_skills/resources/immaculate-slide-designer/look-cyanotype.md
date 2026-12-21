@@ -4,12 +4,6 @@ description: "White branching forms on a field of cyanotype blue."
 image: look-cyanotype.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Anna_Atkins_Cystoseira_granulata.jpg
 image_license: Public domain (Public Domain Mark 1.0)
-colors:
-  blue: "#3877A9"
-  deep-blue: "#2669A6"
-  pale-blue: "#7EAACC"
-  white: "#F1FAFA"
-background: blue
 typography:
   headline:
     fontFamily: "Montserrat Alternates"
@@ -49,21 +43,6 @@ The reference picture is an 1840s cyanotype photogram of seaweed: a white, finel
 ## Colors
 
 A narrow cool range of blues, from deep to pale, with one white.
-
-The colors are measured from the reference picture. In it, blue is the open field (darkened from #3D82B8 for contrast); deep blue is the darker, more saturated patches of the field; pale blue is the faint, half-printed edges and thinnest strands; white is the seaweed itself.
-
-### Primary
-
-- white
-
-### Secondary
-
-- pale-blue
-
-### Neutral
-
-- blue
-- deep-blue
 
 ## Typography
 

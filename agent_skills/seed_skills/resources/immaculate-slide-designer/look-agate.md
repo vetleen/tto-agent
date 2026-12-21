@@ -4,13 +4,6 @@ description: "Wavy rust and ochre bands with a pale blue-grey crystal crust, on 
 image: look-agate.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Lysite_Agate_Wyoming.jpg
 image_license: CC0 (Dpulitzer)
-colors:
-  black: "#000000"
-  rust: "#A67855"
-  ochre: "#AF8652"
-  garnet: "#8C5156"
-  chalcedony: "#B3BCC1"
-background: black
 typography:
   headline:
     fontFamily: "Nunito"
@@ -50,25 +43,6 @@ The reference picture is a photograph of a polished slab of Lysite agate from Wy
 ## Colors
 
 Warm rust and ochre with one rare red-purple, set on black, and a pale blue-grey as the only cool color.
-
-The colors are measured from the reference picture. In it, black is the empty field around the slab; rust is the orange-brown bands that fill most of the slab; ochre is the golden bands among them; garnet is a few red-purple spots, rare and small; chalcedony is the pale blue-grey crystal crust along the lower edge and the blue patches inside the bands.
-
-### Primary
-
-- rust
-
-### Secondary
-
-- ochre
-
-### Tertiary
-
-- garnet
-
-### Neutral
-
-- black
-- chalcedony
 
 ## Typography
 

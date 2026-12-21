@@ -4,11 +4,6 @@ description: "White hatched line drawings on deep blueprint blue."
 image: look-blueprint.jpg
 image_source: https://commons.wikimedia.org/wiki/File:Blauwdruk_van_de_ramen_van_het_kasteel_van_Zonnebeke_(MZ_09191).jpg
 image_license: Public domain (Theo Raison; Passchendaele Museum)
-colors:
-  blue: "#37628B"
-  deep: "#27587F"
-  line: "#C7DCED"
-background: blue
 typography:
   headline:
     fontFamily: "Montserrat"
@@ -48,17 +43,6 @@ The reference picture is a detail of a 1920s architectural blueprint: white line
 ## Colors
 
 A narrow cool range of blues, from deep to a pale line blue.
-
-The colors are measured from the reference picture. In it, blue is the paper, the open field; deep is the darkest ruled lines and shadowed areas; line is the drawn lines and hatching (lightened from #97BEDD for contrast).
-
-### Primary
-
-- line
-
-### Neutral
-
-- blue
-- deep
 
 ## Typography
 
