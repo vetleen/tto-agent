@@ -24,6 +24,16 @@ logger = logging.getLogger(__name__)
 _UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
+def _result_token_ids(result: dict) -> list[str]:
+    """The asset id in a successful image-tool result's ``token`` — the picture
+    the call produced, shown as a thumbnail on the call's timeline row whether
+    or not the model embeds it in its reply."""
+    if result.get("status") != "ok":
+        return []
+    m = _UUID_RE.search(str(result.get("token") or ""))
+    return [m.group(0).lower()] if m else []
+
+
 class ChatGenerateImageInput(ReasonBaseModel):
     prompt: str = Field(
         description="A vivid, detailed description of the image to generate. "
@@ -78,6 +88,9 @@ class ChatGenerateImageTool(ContextAwareTool):
     audience: str = "main"
     start_label: str = "Generating image..."
     end_label: str = "Generated image"
+
+    def result_image_ids(self, result: dict) -> list[str]:
+        return _result_token_ids(result)
 
     def end_label_for_result(self, result: dict) -> str | None:
         status = result.get("status")
@@ -472,6 +485,9 @@ class ChatUpscaleImageTool(ContextAwareTool):
     start_label: str = "Upscaling image..."
     end_label: str = "Upscaled image"
 
+    def result_image_ids(self, result: dict) -> list[str]:
+        return _result_token_ids(result)
+
     def end_label_for_result(self, result: dict) -> str | None:
         status = result.get("status")
         if not status:
@@ -584,6 +600,9 @@ class ChatCropImageTool(ContextAwareTool):
     audience: str = "main"
     start_label: str = "Cropping image..."
     end_label: str = "Cropped image"
+
+    def result_image_ids(self, result: dict) -> list[str]:
+        return _result_token_ids(result)
 
     def end_label_for_result(self, result: dict) -> str | None:
         status = result.get("status")

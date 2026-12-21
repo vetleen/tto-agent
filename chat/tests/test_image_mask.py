@@ -315,6 +315,8 @@ class UpscaleToolTests(_ToolBase):
         asset = Asset.objects.get(id=new_id)
         self.assertEqual(asset.thread_id, self.thread.id)
         self.assertEqual(asset.role, Asset.ROLE_EMBEDDED)
+        # The upscale gets a thumbnail on its timeline row.
+        self.assertEqual(ChatUpscaleImageTool().result_image_ids(result), [str(asset.id)])
 
     def test_default_size_is_2k(self):
         self._invoke({"image": image_token(self.image.id, "")})

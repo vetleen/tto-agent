@@ -88,6 +88,8 @@ class CropToolTests(TestCase):
         self.assertEqual(im.convert("RGB").getpixel((5, 5)), YELLOW)
         self.assertEqual(im.convert("RGB").getpixel((195, 95)), YELLOW)
         self.assertEqual(ChatCropImageTool().end_label_for_result(result), "Cropped image")
+        # The crop gets a thumbnail on its timeline row.
+        self.assertEqual(ChatCropImageTool().result_image_ids(result), [str(new.id)])
 
     def test_crop_is_shown_to_the_agent(self):
         result = self._crop()

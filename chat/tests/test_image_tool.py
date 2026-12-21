@@ -109,6 +109,8 @@ class ChatGenerateImageToolTests(TestCase):
         asset = Asset.objects.get(thread=self.thread)
         self.assertTrue(asset.blob)
         self.assertEqual(asset.created_by, self.user)
+        # The timeline row shows the image as a thumbnail.
+        self.assertEqual(ChatGenerateImageTool().result_image_ids(result), [str(asset.id)])
         # The image is surfaced to the model for this turn.
         self.assertEqual(len(self.ctx.pending_native_assets), 1)
         self.assertEqual(self.ctx.pending_native_assets[0]["media_type"], "image/png")
@@ -142,6 +144,7 @@ class ChatGenerateImageToolTests(TestCase):
         self.assertEqual(result["status"], "error")
         self.assertIn("blocked", result["message"].lower())
         self.assertEqual(Asset.objects.filter(thread=self.thread).count(), 0)
+        self.assertEqual(ChatGenerateImageTool().result_image_ids(result), [])
 
     def test_provider_at_capacity_tells_the_agent_not_to_retry_at_once(self):
         fake = _FakeService(exc=ImageCapacityError("at capacity (429) on all 5 attempts"))
