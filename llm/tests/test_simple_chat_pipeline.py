@@ -48,6 +48,9 @@ class _LabeledMockTool(ContextAwareTool):
         n = result.get("count")
         return None if n is None else f"Found {n}"
 
+    def result_image_ids(self, result: dict):
+        return [result["image"]] if result.get("image") else []
+
 
 class _AttachSimInput(BaseModel):
     note: str = Field(default="", description="unused")
@@ -710,6 +713,14 @@ class SimpleChatPipelineTests(TestCase):
         self.assertFalse(end_event_for('{"status": "ok", "count": 1}')["is_error"])
         self.assertFalse(end_event_for('{"count": 7}')["is_error"])
         self.assertFalse(end_event_for("plain text, not json")["is_error"])
+
+        # Images a call produced ride on tool_end, for thumbnails on its row.
+        image_id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        self.assertEqual(
+            end_event_for('{"status": "ok", "image": "%s"}' % image_id)["images"], [image_id]
+        )
+        self.assertEqual(end_event_for('{"count": 7}')["images"], [])
+        self.assertEqual(end_event_for("plain text, not json")["images"], [])
 
     def test_safe_result_dict(self):
         """_safe_result_dict returns a dict only for JSON objects, else None."""

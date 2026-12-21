@@ -117,6 +117,13 @@ class ContextAwareTool(BaseTool):
         completion label depends on the result (counts, names, status, etc.)."""
         return None
 
+    def result_image_ids(self, result: dict) -> list[str]:
+        """Asset ids of the images this call produced, shown as thumbnails on its
+        timeline row (live ``tool_end`` and reload alike, via
+        ``llm.tools.display.tool_result_image_ids``). Override in tools that make
+        images the user may not otherwise see (the model chooses what to embed)."""
+        return []
+
     def runs_first(self, args: dict) -> bool:
         """True when this call must finish before the rest of its batch starts.
 

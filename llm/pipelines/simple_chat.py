@@ -19,7 +19,7 @@ from llm.types.requests import ChatRequest
 from llm.types.responses import ChatResponse, Usage
 from llm.types.streaming import StreamEvent
 from llm.types.context import RunContext
-from llm.tools.display import parse_tool_result, tool_end_display
+from llm.tools.display import parse_tool_result, tool_end_display, tool_result_image_ids
 from llm.tools.interfaces import ContextAwareTool, find_echoed_marker
 from llm.tools.registry import get_tool_registry
 from llm.tools._throttle import set_call_deadline
@@ -1464,6 +1464,9 @@ class SimpleChatPipeline(BasePipeline):
                 timed_out = _timed_out_label(result_str)
                 if timed_out:
                     display_label, is_error = timed_out, True
+                # Images the call produced get a thumbnail on its row, so the
+                # user can see them even when the reply doesn't embed them.
+                images = [] if timed_out else tool_result_image_ids(tool, result_str)
                 yield StreamEvent(
                     event_type="tool_end",
                     data={
@@ -1472,6 +1475,7 @@ class SimpleChatPipeline(BasePipeline):
                         "result": result_str,
                         "display_label": display_label,
                         "is_error": is_error,
+                        "images": images,
                     },
                     sequence=sequence,
                     run_id=run_id,

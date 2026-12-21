@@ -1,11 +1,17 @@
 """Tests for llm.tools.display — the completion label shared by the live
 ``tool_end`` event and the reloaded chat history."""
 
+import json
 from types import SimpleNamespace
 
 from django.test import SimpleTestCase
 
-from llm.tools.display import parse_tool_result, tool_end_display
+from llm.tools.display import (
+    MAX_RESULT_IMAGES,
+    parse_tool_result,
+    tool_end_display,
+    tool_result_image_ids,
+)
 
 
 class _Tool(SimpleNamespace):
@@ -52,3 +58,53 @@ class ToolEndDisplayTests(SimpleTestCase):
         self.assertEqual(parse_tool_result('{"a": 1}'), {"a": 1})
         self.assertIsNone(parse_tool_result("[1]"))
         self.assertIsNone(parse_tool_result(None))
+
+
+_ID1 = "0f8fad5b-d9cb-469f-a165-70867728950e"
+_ID2 = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+
+class _ImageTool(SimpleNamespace):
+    name = "image_tool"
+
+    def result_image_ids(self, result):
+        return self.images(result)
+
+
+class ToolResultImageIdsTests(SimpleTestCase):
+    """Thumbnails on an image tool's timeline row (live tool_end + reload)."""
+
+    def test_ids_from_the_hook(self):
+        tool = _ImageTool(images=lambda r: [r["id"]])
+        self.assertEqual(tool_result_image_ids(tool, json.dumps({"id": _ID1})), [_ID1])
+
+    def test_default_hook_is_empty(self):
+        from llm.tools.interfaces import ContextAwareTool
+
+        self.assertEqual(ContextAwareTool.result_image_ids(None, {"token": _ID1}), [])
+
+    def test_unknown_tool_non_json_and_non_dict_give_nothing(self):
+        tool = _ImageTool(images=lambda r: [_ID1])
+        self.assertEqual(tool_result_image_ids(None, json.dumps({"a": 1})), [])
+        self.assertEqual(tool_result_image_ids(tool, "markdown"), [])
+        self.assertEqual(tool_result_image_ids(tool, "[1]"), [])
+        self.assertEqual(tool_result_image_ids(tool, None), [])
+
+    def test_malformed_ids_dropped_and_case_normalized(self):
+        tool = _ImageTool(images=lambda r: ["not-a-uuid", "../etc", _ID1.upper(), None])
+        self.assertEqual(tool_result_image_ids(tool, "{}"), [_ID1])
+
+    def test_dedupe_and_cap(self):
+        many = [_ID1, _ID1, _ID2] + [
+            f"00000000-0000-4000-8000-00000000000{i}" for i in range(6)
+        ]
+        tool = _ImageTool(images=lambda r: many)
+        ids = tool_result_image_ids(tool, "{}")
+        self.assertEqual(len(ids), MAX_RESULT_IMAGES)
+        self.assertEqual(ids[:2], [_ID1, _ID2])
+
+    def test_hook_exception_is_swallowed(self):
+        def boom(_):
+            raise RuntimeError("bad result")
+        with self.assertLogs("llm.tools.display", level="ERROR"):
+            self.assertEqual(tool_result_image_ids(_ImageTool(images=boom), "{}"), [])

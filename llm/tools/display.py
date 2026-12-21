@@ -7,9 +7,13 @@ reloaded thread shows exactly the labels the user saw while it streamed.
 from __future__ import annotations
 
 import json
+import logging
+import re
 from typing import Optional
 
 from llm.tools.interfaces import ContextAwareTool
+
+logger = logging.getLogger(__name__)
 
 FALLBACK_END_LABEL = "Done"
 
@@ -40,3 +44,40 @@ def tool_end_display(tool: Optional[ContextAwareTool], result_str) -> tuple[str,
         label = dynamic or tool.end_label
     is_error = bool(parsed) and parsed.get("status") == "error"
     return label, is_error
+
+
+# A row shows at most this many thumbnails.
+MAX_RESULT_IMAGES = 4
+
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+
+
+def tool_result_image_ids(tool: Optional[ContextAwareTool], result_str) -> list[str]:
+    """Asset ids of the images a finished call produced, for thumbnails on its
+    timeline row (``ContextAwareTool.result_image_ids``).
+
+    Well-formed UUIDs only (lower-cased), deduplicated, at most
+    ``MAX_RESULT_IMAGES``. ``[]`` for an unknown tool or a non-dict result.
+    Access is not checked here: the asset URL re-checks it on every fetch.
+    """
+    if tool is None:
+        return []
+    parsed = parse_tool_result(result_str)
+    if parsed is None:
+        return []
+    try:
+        raw = tool.result_image_ids(parsed) or []
+    except Exception:
+        # A thumbnail is never worth failing the stream or the history view.
+        logger.exception("result_image_ids failed for tool %s", getattr(tool, "name", "?"))
+        return []
+    ids: list[str] = []
+    for value in raw:
+        value = str(value).strip().lower()
+        if _UUID_RE.match(value) and value not in ids:
+            ids.append(value)
+        if len(ids) >= MAX_RESULT_IMAGES:
+            break
+    return ids
