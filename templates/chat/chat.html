@@ -106,12 +106,18 @@
   .activity-history-list { margin-top: 0.5rem; padding-left: 12px; border-left: 2px solid var(--color-neutral-quaternary); }
   .activity-history-list > * + * { margin-top: 0.5rem; }
   .tool-cards.tool-cards--grouped { display: block; }
-  .tool-cards-done.tool-cards--grouped .tool-group-list { opacity: 0.6; }
+  /* Finished rows are dimmed, but not an image-tool row's thumbnail. */
+  .tool-cards-done.tool-cards--grouped .tool-group-list .tool-card > :not(.tool-thumbs) { opacity: 0.6; }
   .tool-cards--grouped .tool-group-chevron { transform: rotate(90deg); }
   .tool-cards--grouped.collapsed .tool-group-chevron { transform: rotate(0deg); }
   .tool-cards--grouped.collapsed .tool-group-list { display: none; }
   .tool-group-list { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; padding-left: 12px; border-left: 2px solid var(--color-neutral-quaternary); max-height: 16rem; overflow-y: auto; scrollbar-width: thin; }
   .tool-group-list .tool { background: none; border: 0; border-radius: 0; padding: 2px 0; font-size: 12px; gap: 7px; }
+  /* An image tool's row: the picture(s) it produced on their own line under the
+     label (opened in the lightbox by the a.upload-thumb handler). */
+  .tool-group-list .tool-card.has-thumb { flex-wrap: wrap; }
+  .tool-thumbs { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px 19px; }
+  .tool-thumbs img { width: 4rem; height: 4rem; }
   .tool-group-current { color: var(--wf-faint); }
   /* Sub-agent panel rows: reason (ellipsized) + right-aligned mm:ss timer. */
   .subagent-run-list { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; padding-left: 22px; max-height: 7.5rem; overflow-y: auto; scrollbar-width: thin; }
@@ -4349,6 +4355,15 @@
           var reasonEl = card.querySelector(".tool-card-text .italic");
           var reasonSuffix = reasonEl ? " " + reasonEl.outerHTML : "";
           card.innerHTML = iconSvg + '<span class="tool-card-text">' + escapeHtml(doneLabel) + reasonSuffix + '</span>';
+          // Images the call produced (server-computed asset ids): thumbnails on
+          // the row, same markup as chat/_tool_group.html, so the user can see
+          // them even if the reply doesn't embed them.
+          var resultImages = (data.data && Array.isArray(data.data.images)) ? data.data.images : [];
+          if (resultImages.length) {
+            var thumbs = document.createElement("span"); thumbs.className = "tool-thumbs";
+            thumbs.innerHTML = resultImages.map(function(id) { return uploadThumbHtml(String(id), doneLabel); }).join("");
+            card.appendChild(thumbs); card.classList.add("has-thumb");
+          }
           card.setAttribute("data-label", doneLabel);
           card.classList.remove("is-running"); if (isToolError) card.classList.add("is-error");
           updateToolGroup(card.closest(".tool-cards"));

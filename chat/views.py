@@ -431,12 +431,14 @@ def _group_threads_by_time(threads):
 def _annotate_tool_batches(thread, rounds):
     """Attach ``tool_batch`` (one row per tool call) to each tool-loop round.
 
-    Each row is ``{"label", "is_error"}``, computed from the stored result exactly as
-    the live ``tool_end`` event computed it (``llm.tools.display.tool_end_display``).
+    Each row is ``{"label", "is_error", "reason"}`` (plus ``"images"`` when the call
+    produced pictures that still exist), computed from the stored result exactly as
+    the live ``tool_end`` event computed it (``llm.tools.display.tool_end_display`` /
+    ``tool_result_image_ids``).
     The results are hidden ``role="tool"`` messages, loaded in one query.
     """
     from chat.models import ChatMessage
-    from llm.tools.display import tool_end_display
+    from llm.tools.display import tool_end_display, tool_result_image_ids
     from llm.tools.registry import get_tool_registry
 
     calls_by_round = []
@@ -460,11 +462,14 @@ def _annotate_tool_batches(thread, rounds):
         ).values_list("tool_call_id", "content")
     )
     registry = get_tool_registry()
+    pending = []  # (round, rows, per-row image ids)
+    wanted_images: set[str] = set()
     for m, calls in zip(rounds, calls_by_round):
-        batch = []
+        batch, batch_images = [], []
         for tc in calls:
             tool = registry.get_tool(tc.get("name") or "")
-            label, is_error = tool_end_display(tool, results.get(tc.get("id"), ""))
+            result_str = results.get(tc.get("id"), "")
+            label, is_error = tool_end_display(tool, result_str)
             args = tc.get("arguments")
             reason = args.get("reason") if isinstance(args, dict) else None
             batch.append({
@@ -472,6 +477,31 @@ def _annotate_tool_batches(thread, rounds):
                 "is_error": is_error,
                 "reason": reason if isinstance(reason, str) else "",
             })
+            ids = tool_result_image_ids(tool, result_str)
+            batch_images.append(ids)
+            wanted_images.update(ids)
+        pending.append((m, batch, batch_images))
+
+    # Thumbnails only for images that still exist and belong to this thread's
+    # owner (a branch's copied results name the source thread's images), in one
+    # query — a deleted asset shows nothing rather than a broken picture.
+    live_images: set[str] = set()
+    if wanted_images:
+        from chat.models import Asset
+
+        live_images = {
+            str(pk) for pk in Asset.objects.filter(
+                id__in=wanted_images,
+                kind=Asset.KIND_IMAGE,
+                role=Asset.ROLE_EMBEDDED,
+                thread__created_by_id=thread.created_by_id,
+            ).values_list("id", flat=True)
+        }
+    for m, batch, batch_images in pending:
+        for row, ids in zip(batch, batch_images):
+            images = [i for i in ids if i in live_images]
+            if images:  # rows without pictures stay {label, is_error, reason}
+                row["images"] = images
         m.tool_batch = batch
         m.tool_batch_failed = sum(1 for row in batch if row["is_error"])
 

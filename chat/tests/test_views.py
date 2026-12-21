@@ -384,6 +384,103 @@ class TurnActivityFoldTests(TestCase):
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
+class ToolRowImageThumbnailTests(TestCase):
+    """An image tool's row in a reloaded thread shows the picture it produced,
+    whether or not the reply embedded it (live: the tool_end ``images`` field)."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="thumbs@example.com", password="testpass")
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.client.force_login(self.user)
+        self.thread = ChatThread.objects.create(created_by=self.user)
+        self._call = 0
+
+    def _image(self, thread=None, salt=b""):
+        from chat.assets import store_thread_image
+
+        return store_thread_image(
+            thread or self.thread, img_bytes=b"\x89PNG\r\n\x1a\nfake" + salt,
+            content_type="image/png",
+        )
+
+    def _round(self, name, result):
+        self._call += 1
+        call_id = f"c{self._call}"
+        ChatMessage.objects.create(
+            thread=self.thread, role="assistant", content="",
+            metadata={"tool_calls": [{"id": call_id, "name": name, "arguments": {}}]},
+            is_hidden_from_user=True,
+        )
+        ChatMessage.objects.create(
+            thread=self.thread, role="tool", content=json.dumps(result),
+            tool_call_id=call_id, is_hidden_from_user=True,
+        )
+
+    def _generated(self, asset_id):
+        return {"status": "ok", "token": f"[[image:{asset_id}|]]", "message": "Image ready."}
+
+    def _render(self):
+        response = self.client.get(reverse("chat_home"), {"thread": str(self.thread.id)})
+        self.assertEqual(response.status_code, 200)
+        rows = [
+            row
+            for m in response.context["messages"]
+            for r in ((getattr(m, "activity", None) or {}).get("rows") or [])
+            if r["kind"] == "tools"
+            for row in r["rows"]
+        ]
+        return response, rows
+
+    def test_generated_image_gets_a_thumbnail_in_its_tool_card(self):
+        asset = self._image()
+        ChatMessage.objects.create(thread=self.thread, role="user", content="Draw it")
+        self._round("chat_generate_image", self._generated(asset.id))
+        ChatMessage.objects.create(thread=self.thread, role="assistant", content="Here you go.")
+        response, rows = self._render()
+        self.assertEqual([r.get("images", []) for r in rows], [[str(asset.id)]])
+        url = reverse("chat_image_asset", args=[asset.id])
+        body = response.content.decode()
+        self.assertIn(
+            f'<span class="tool-thumbs"><a href="{url}" target="_blank" rel="noopener" '
+            f'title="Generated image" class="upload-thumb">',
+            body,
+        )
+        self.assertIn("tool-card tool has-thumb", body)
+
+    def test_crop_and_upscale_rows_get_thumbnails_too(self):
+        crop, big = self._image(salt=b"c"), self._image(salt=b"u")
+        ChatMessage.objects.create(thread=self.thread, role="user", content="Crop and enlarge")
+        self._round("chat_crop_image", self._generated(crop.id))
+        self._round("chat_upscale_image", self._generated(big.id))
+        _, rows = self._render()
+        self.assertEqual([r.get("images", []) for r in rows], [[str(crop.id)], [str(big.id)]])
+
+    def test_deleted_or_foreign_image_and_failed_call_show_nothing(self):
+        gone = self._image(salt=b"gone")
+        gone_id = gone.id
+        gone.delete()
+        other = User.objects.create_user(email="thumbs-other@example.com", password="x")
+        theirs = self._image(thread=ChatThread.objects.create(created_by=other), salt=b"t")
+        ChatMessage.objects.create(thread=self.thread, role="user", content="Q")
+        self._round("chat_generate_image", self._generated(gone_id))
+        self._round("chat_generate_image", self._generated(theirs.id))
+        self._round("chat_generate_image", {"status": "error", "message": "blocked"})
+        response, rows = self._render()
+        self.assertEqual([r.get("images", []) for r in rows], [[], [], []])
+        self.assertNotContains(response, '<span class="tool-thumbs">')
+
+    def test_non_image_tool_has_no_thumbnail(self):
+        asset = self._image()
+        ChatMessage.objects.create(thread=self.thread, role="user", content="Q")
+        # A token in some other tool's result is not that tool's output.
+        self._round("web_search", {"status": "ok", "token": f"[[image:{asset.id}|]]"})
+        response, rows = self._render()
+        self.assertEqual([r.get("images", []) for r in rows], [[]])
+        self.assertNotContains(response, '<span class="tool-thumbs">')
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
 class ChatHistoryPaginationTests(TestCase):
     """Turn-based history paging: newest 20 turns initially, "Show earlier
     messages" prepends the previous 20. A turn = a visible user message plus its
