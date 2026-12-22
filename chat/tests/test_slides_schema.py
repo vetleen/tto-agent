@@ -353,7 +353,15 @@ class MintAndHashTests(SimpleTestCase):
         msg = next(i["message"] for i in schema.validate_deck(deck) if "too large" in i["message"])
         self.assertIn(f"{size:,} chars", msg)
         self.assertIn(f"{schema.DECK_MAX_CHARS:,} limit", msg)
-        self.assertIn("indented canonical JSON", msg)
+        self.assertIn("canonical JSON as slides_read shows it", msg)
+
+    def test_deck_between_old_and_new_limit_validates(self):
+        deck = _valid_deck()
+        deck["slides"][0]["name"] = "x" * 300_000
+        size = len(schema.canonical_deck_text(deck))
+        self.assertTrue(240_000 < size <= schema.DECK_MAX_CHARS)
+        issues = schema.validate_deck(deck)
+        self.assertFalse(any("too large" in i["message"] for i in issues))
 
 
 class ThemeTests(SimpleTestCase):

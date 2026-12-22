@@ -58,7 +58,9 @@ def image_placeholder_caption(token: str) -> str:
 
 
 # --- Limits -----------------------------------------------------------------
-DECK_MAX_CHARS = 240_000
+# Measured on the canonical (indented) JSON that slides_read shows the model and
+# slides_edit matches against.
+DECK_MAX_CHARS = 400_000
 MAX_SLIDE_SETS_PER_THREAD = 5
 MAX_ACTIVE_SLIDE_SETS = 1
 MAX_SLIDES_PER_DECK = 60
@@ -568,11 +570,12 @@ def _semantic_issues(deck: dict) -> list[dict]:
 
     size = len(canonical_deck_text(deck))
     if size > DECK_MAX_CHARS:
-        # The model sends compact JSON and can't see the canonical size, so say
-        # the number and how it is measured (2026-11-11 prod: 67k sent, refused).
+        # The model writes compact JSON but reads the canonical form, so say the
+        # number in that form and how it is measured (2026-11-11 prod: 67k sent, refused).
         issues.append({"path": "(root)", "message": (
             f"Deck is too large: {size:,} chars of the {DECK_MAX_CHARS:,} limit, measured on the "
-            "deck's indented canonical JSON (about twice the size of compact JSON). The limit is "
+            "deck's canonical JSON as slides_read shows it (indented; about twice the size of "
+            "compact JSON). The limit is "
             "for the whole deck, so splitting the writes doesn't help: shorten text, drop "
             "elements, or remove slides."
         )})
