@@ -339,7 +339,7 @@ and `chat_calculate` (named steps: exact arithmetic, statistics, finance, dates)
 ## Asking the User
 
 `chat_ask_user_question` (`chat/question_tools.py`; always on, `audience = "main"`, withheld on
-loop turns) asks 1–4 multiple-choice questions (2–4 options each, an optional recommended one,
+loop turns) asks 1–4 multiple-choice questions (2–8 options each — `MAX_OPTIONS`; the descriptions ask for no more than four — an optional recommended one,
 optional images from the thread's own `[[image:…]]` tokens via `chat.assets.thread_image_asset`).
 It is for questions only the user can answer, never for "shall I continue?". **The call ends the
 turn**: `ContextAwareTool.ends_turn = True`, so after a round with a successful call the tool loop

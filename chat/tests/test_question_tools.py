@@ -135,9 +135,18 @@ class AskUserQuestionToolTests(TestCase):
         self.assertEqual(self._ask([])["status"], "error")
         self.assertIn("1-4 questions", self._ask([_question()] * 5)["message"])
         one = self._ask([_question(options=[{"label": "A"}])])
-        self.assertIn("2-4 options", one["message"])
-        five = self._ask([_question(options=[{"label": c} for c in "ABCDE"])])
-        self.assertIn("2-4 options", five["message"])
+        self.assertIn("2-8 options", one["message"])
+        eight = self._ask([_question(options=[{"label": c} for c in "ABCDEFGH"])])
+        self.assertEqual(eight["status"], "ok")
+        nine = self._ask([_question(options=[{"label": c} for c in "ABCDEFGHI"])])
+        self.assertIn("2-8 options (got 9)", nine["message"])
+
+    def test_descriptions_ask_for_four_options_or_fewer(self):
+        from chat.question_tools import Question
+
+        self.assertIn("2-8 short options", AskUserQuestionTool().description)
+        self.assertIn("no more than four", AskUserQuestionTool().description)
+        self.assertIn("no more than 4", Question.model_fields["options"].description)
 
     def test_long_or_missing_header_is_not_refused(self):
         self.assertEqual(self._ask([_question(header="A much longer header than a tab")])["status"], "ok")

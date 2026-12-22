@@ -26,7 +26,10 @@ TOOL_NAME = "chat_ask_user_question"
 
 MAX_QUESTIONS = 4
 MIN_OPTIONS = 2
-MAX_OPTIONS = 4
+# The hard limit. The descriptions ask for no more than PREFERRED_MAX_OPTIONS:
+# a longer list is harder to choose from, but some questions really have one.
+MAX_OPTIONS = 8
+PREFERRED_MAX_OPTIONS = 4
 # A tab label: a longer one is clipped, never refused (a refusal costs a round).
 MAX_HEADER_CHARS = 20
 MAX_QUESTION_IMAGES = 4
@@ -73,7 +76,10 @@ class Question(BaseModel):
         description="A very short label for the question (1-2 words), shown on its tab.",
     )
     options: list[QuestionOption] = Field(
-        description=f"{MIN_OPTIONS}-{MAX_OPTIONS} distinct choices. Never add an 'Other' option: the user always gets one.",
+        description=(
+            f"{MIN_OPTIONS}-{MAX_OPTIONS} distinct choices; try to offer no more than "
+            f"{PREFERRED_MAX_OPTIONS}. Never add an 'Other' option: the user always gets one."
+        ),
     )
     multi_select: bool = Field(
         default=False,
@@ -211,8 +217,9 @@ class AskUserQuestionTool(ContextAwareTool):
         "ask whether to continue, proceed or start, to approve a plan, or to confirm "
         "something you can find out yourself or settle with a sensible default: in "
         "those cases just act, and say what you assumed.\n"
-        "Each question has 2-4 short options with a one-sentence description each. "
-        "If you recommend one, list it first and set recommended=true. The user can "
+        "Each question has 2-8 short options with a one-sentence description each. "
+        "Try to offer no more than four: a short list is easier to choose from, so "
+        "go past four only when the real choices are that many. If you recommend one, list it first and set recommended=true. The user can "
         "always answer 'Other' in their own words, so never add an 'Other' option. "
         "An option (or the question itself) can show an image from this conversation: "
         "pass its [[image:<uuid>|…]] token.\n"
