@@ -16,6 +16,8 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps
 
+from core.images import image_format
+
 logger = logging.getLogger(__name__)
 
 # Only formats we can safely re-encode and serve. Anything else is rejected.
@@ -79,7 +81,7 @@ def process_profile_picture(f):
     try:
         f.seek(0)
         with Image.open(f) as img:
-            fmt = img.format
+            fmt = image_format(img)
             if fmt not in _ALLOWED_FORMATS:
                 raise InvalidProfilePicture("That image type isn't supported. Please use a JPEG, PNG, or WebP.")
             # Header dimensions — reject bombs before the decode in _encode().
@@ -132,7 +134,7 @@ def process_org_logo(f):
     try:
         f.seek(0)
         with Image.open(f) as img:
-            if img.format not in _ALLOWED_FORMATS:
+            if image_format(img) not in _ALLOWED_FORMATS:
                 raise InvalidLogo("That image type isn't supported. Please use a PNG, JPEG, or WebP.")
             # Header dimensions — reject bombs before the decode in _encode().
             if img.width * img.height > _MAX_IMAGE_PIXELS:

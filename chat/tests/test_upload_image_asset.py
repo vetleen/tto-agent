@@ -115,6 +115,21 @@ class UploadCreatesAssetTests(_Base):
         with att.file.open("rb") as a, asset.blob.open("rb") as b:
             self.assertEqual(a.read(), b.read())
 
+    def test_iphone_mpo_photo_is_downscaled_and_gets_an_asset(self):
+        """An iPhone HDR photo is an MPO (JPEG + gain map); it was stored raw
+        with no asset, so the assistant had no token to edit it with."""
+        buf = io.BytesIO()
+        Image.new("RGB", (3000, 2000), (90, 60, 30)).save(
+            buf, "MPO", save_all=True, append_images=[Image.new("RGB", (750, 500))]
+        )
+        entry = self._upload("IMG_6512.jpeg", buf.getvalue(), "image/jpeg")
+        self.assertTrue(entry["image_asset_id"])
+        att = ChatAttachment.objects.get(id=entry["id"])
+        self.assertEqual(att.content_type, "image/jpeg")
+        self.assertLess(att.size_bytes, len(buf.getvalue()))
+        [(n, listed)] = list_thread_attachments(self.thread.id)
+        self.assertIn(f"[[image:{entry['image_asset_id']}|]]", attachment_marker(n, listed))
+
     def test_undecodable_image_gets_no_asset(self):
         entry = self._upload(data=b"not an image at all")
         self.assertIsNone(entry["image_asset_id"])

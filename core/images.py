@@ -40,6 +40,18 @@ _FORMAT_CONTENT_TYPE = {
 _MAX_IMAGE_PIXELS = 50_000_000
 
 
+def image_format(img) -> str | None:
+    """*img*'s format, with an MPO read as the JPEG it is.
+
+    iPhone photos (HDR, Portrait) are MPO files: a baseline JPEG followed by
+    extra pictures (a gain map, a depth map). Pillow reports them as "MPO", so a
+    plain ``img.format`` check rejected every such photo. Saving as JPEG writes
+    only the primary picture, which is the photo itself.
+    """
+    fmt = img.format
+    return "JPEG" if fmt == "MPO" else fmt
+
+
 def oversized_dimensions(raw_bytes: bytes) -> tuple[int, int] | None:
     """``(width, height)`` when *raw_bytes* is an image over the pixel cap, else
     ``None`` (within the cap, or not an image Pillow can open). Header only — no
@@ -79,7 +91,7 @@ def sanitize_raster_image(raw_bytes: bytes) -> tuple[bytes, str] | None:
     """
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
-            fmt = img.format
+            fmt = image_format(img)
             if fmt not in _ALLOWED_FORMATS:
                 return None
             # Dimensions come from the header — reject before the decode below.
@@ -200,7 +212,7 @@ def optimize_for_vision(
 
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
-            fmt = img.format
+            fmt = image_format(img)
             if fmt not in _ALLOWED_FORMATS:
                 return None
             if fmt == "JPEG":

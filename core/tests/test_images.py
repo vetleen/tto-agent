@@ -9,6 +9,7 @@ from django.test import TestCase, override_settings
 from PIL import Image
 
 from core.images import (
+    image_format,
     optimize_for_vision,
     oversized_dimensions,
     oversized_image_label,
@@ -114,6 +115,50 @@ def _noisy(fmt="PNG", size=(200, 120), mode="RGB"):
     buf = io.BytesIO()
     img.save(buf, format=fmt)
     return buf.getvalue()
+
+
+def _mpo(size=(200, 120)):
+    """An iPhone-style MPO: a primary JPEG plus a second picture (a gain map)."""
+    import os
+
+    primary = Image.frombytes("RGB", size, os.urandom(size[0] * size[1] * 3))
+    buf = io.BytesIO()
+    primary.save(buf, "MPO", save_all=True, append_images=[Image.new("RGB", (20, 12))])
+    return buf.getvalue()
+
+
+@override_settings(
+    VISION_IMAGE_MAX_EDGE=50, VISION_IMAGE_MAX_PIXELS=100_000, VISION_IMAGE_JPEG_QUALITY=82
+)
+class MpoPhotoTests(TestCase):
+    """iPhone photos open as MPO; every image check reads them as JPEG."""
+
+    def test_image_format_reads_mpo_as_jpeg(self):
+        with Image.open(io.BytesIO(_mpo())) as img:
+            self.assertEqual(img.format, "MPO")
+            self.assertEqual(image_format(img), "JPEG")
+
+    def test_optimize_for_vision_accepts_mpo(self):
+        out = optimize_for_vision(_mpo())
+        self.assertIsNotNone(out)
+        data, media = out
+        self.assertEqual(media, "image/jpeg")
+        with Image.open(io.BytesIO(data)) as img:
+            self.assertEqual(img.format, "JPEG")
+            self.assertLessEqual(max(img.size), 50)
+
+    def test_optimize_for_vision_keep_format_writes_jpeg(self):
+        data, media = optimize_for_vision(_mpo(), allow_transcode=False)
+        self.assertEqual(media, "image/jpeg")
+        with Image.open(io.BytesIO(data)) as img:
+            self.assertEqual(img.format, "JPEG")
+
+    def test_sanitize_keeps_only_the_primary_picture(self):
+        data, media = sanitize_raster_image(_mpo())
+        self.assertEqual(media, "image/jpeg")
+        with Image.open(io.BytesIO(data)) as img:
+            self.assertEqual(img.format, "JPEG")
+            self.assertEqual(img.size, (200, 120))
 
 
 @override_settings(

@@ -15,6 +15,8 @@ from django.core.files.base import ContentFile
 from django.core.validators import URLValidator
 from PIL import Image
 
+from core.images import image_format
+
 logger = logging.getLogger(__name__)
 
 # Only formats the client widget actually produces (it sends JPEG; PNG/WEBP are
@@ -53,7 +55,7 @@ def reencode_screenshot(f):
     try:
         f.seek(0)
         with Image.open(f) as img:
-            fmt = img.format
+            fmt = image_format(img)
             if fmt not in _ALLOWED_IMAGE_FORMATS:
                 return None
             # Dimensions come from the header — reject pixel bombs before the
